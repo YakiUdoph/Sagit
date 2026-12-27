@@ -9,15 +9,20 @@ import shutil
 import subprocess
 import sys
 import time
-from difflib import SequenceMatcher
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
 
-from compare import read_frames, score
-from planner import FixedOrder, Gemini, PlannerUnavailable
+import numpy as np
+
+from compare import H, W, read_frames, score, ssim
+from planner import Gemini, PlannerUnavailable, ranked
 from project import Project, ProjectError, kdenlive_hash, read_profiles
 
 RULES = json.loads((Path(__file__).parent / "thresholds.json").read_text())
-MAX_CALLS, MAX_CLIPS, MAX_SECONDS, MAX_LISTED = 15, 8, 600, 12
+# Limits for one search. Reaching any of them ends without a match, never with a guess.
+MAX_FOLDERS, MAX_QUICK, MAX_MEGABYTES, QUICK_SECONDS, MAX_CLIPS, MAX_SECONDS = 40, 200, 4000, 300, 8, 600
+# The quick look only decides what gets a full render: the best few, and every clip that looks at all close.
+BEST, QUICK_NEAR = 3, 0.5
 VIDEO = (".mp4", ".mov", ".mkv", ".webm")
 KDENLIVE = os.environ.get("SAGIT_KDENLIVE", "kdenlive")
 MELT = os.environ.get("SAGIT_MELT", "melt")
@@ -76,12 +81,16 @@ def render_clip(path, start, length, project, out):
     return frames
 
 
-def folders_in_order(folders, limit):
-    """Folder labels, including ones found while listing, up to a limit."""
-    i = 0
-    while i < min(len(folders), limit):
-        yield list(folders)[i]
-        i += 1
+def quick_look(path, shot, project):
+    """Three small grey frames, at the shot's first, middle and last frame in this clip. None if it has no such frames."""
+    cmd, graph = ["ffmpeg", "-v", "error", "-nostdin"], ""
+    for i, at in enumerate((0, shot["length"] // 2, shot["length"] - 1)):
+        cmd += ["-ss", f"{max(0, (shot['start'] + at - 0.5) / project.fps):.4f}", "-i", str(path)]
+        graph += (f"[{i}:v:0]trim=end_frame=1,setpts=PTS-STARTPTS,scale={project.width}:{project.height}:force_original_aspect_ratio=decrease,"
+                  f"pad={project.width}:{project.height}:-1:-1,setsar=1,scale={W}:{H}:flags=area,format=gray[v{i}];")
+    r = subprocess.run([*cmd, "-filter_complex", graph + "[v0][v1][v2]concat=n=3[o]", "-map", "[o]", "-fps_mode", "passthrough",
+                        "-f", "rawvideo", "-"], capture_output=True, timeout=120)
+    return np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W) if len(r.stdout) == 3 * H * W else None
 
 
 class LocalStore:
@@ -102,7 +111,7 @@ class Job:
     def __init__(self, store, project_name, approved, folder, planner=None, log=print, approved_path=None):
         self.approved_path = approved_path       # where the approved video sits in the watched folder, if it is there
         self.store, self.name, self.folder, self.log = store, project_name, Path(folder), log
-        self.planner = planner or FixedOrder()
+        self.planner = planner
         self.folder.mkdir(parents=True)
         self.sums, self.seconds = {}, {}
         self.fetch(project_name)
@@ -164,130 +173,109 @@ class Job:
         self.changed = [i for i, s in enumerate(self.scores) if not passes(s)]
         return self.changed
 
-    def search(self, shot_index):
-        """Find a clip for one changed shot. The planner picks what to try; only the measurements decide."""
-        shot = self.project.shots[shot_index]
-        want = self.project.clips[shot["clip"]]["path"]
-        part = self.approved_frames[shot["at"]:shot["at"] + shot["length"]]
-        began, tested, failed, info = time.time(), {}, {}, {}
-        folders, clips = {"folder-1": ""}, {}          # label -> real path; stays on this machine
-        listed = set()
+    def candidates(self, want):
+        """Every video in the watched folder as a table row with hints. Labels stand in for real names."""
         # The project's own proxies and the approved video are not source footage, so they are never candidates.
         excluded = {self.approved_path, *(c["proxy"] for c in self.project.clips.values())}
-
-        def label(table, path, kind):
-            for k, v in table.items():
-                if v == path:
-                    return k
-            table[f"{kind}-{len(table) + 1}"] = path
-            return f"{kind}-{len(table)}"
-
-        def do_list(name):
-            rows = []
-            for e in self.store.list(folders[name]):
-                known = {k: e[k] for k in ("frames", "date") if k in e}       # only when the store already knows them
-                rel = str(PurePosixPath(folders[name], e["name"]))
+        used = {c["path"] for c in self.project.clips.values()} - {want}
+        wanted, folders, rows, paths = PurePosixPath(want), [""], [], {}
+        for at, folder in enumerate(folders):               # grows while folders are found
+            if at >= MAX_FOLDERS:
+                break
+            for e in self.store.list(folder):
+                rel = PurePosixPath(folder, e["name"])
                 if e["folder"]:
-                    rows.append({"folder": label(folders, rel, "folder")})
-                elif e["name"].lower().endswith(VIDEO) and rel not in excluded:
-                    rows.append({"clip": label(clips, rel, "clip"), "in": name, "megabytes": round(e["size"] / 1e6, 1),
-                                 "same_name_as_expected": PurePosixPath(rel).name == PurePosixPath(want).name,
-                                 "is_current_clip": rel == want,
-                                 "same_folder_as_current_clip": PurePosixPath(rel).parent == PurePosixPath(want).parent,
-                                 "name_contains": PurePosixPath(want).stem.lower() in PurePosixPath(rel).stem.lower(),
-                                 "used_elsewhere": any(c["path"] == rel != want for c in self.project.clips.values()),
-                                 "name_similarity": round(100 * SequenceMatcher(None, PurePosixPath(rel).stem.lower(),
-                                                                                 PurePosixPath(want).stem.lower()).ratio()), **known})
-            listed.add(name)
-            return rows
+                    folders.append(str(rel))
+                elif e["name"].lower().endswith(VIDEO) and str(rel) not in excluded:
+                    label = f"clip-{len(rows) + 1}"
+                    paths[label] = str(rel)
+                    rows.append({"clip": label, "folder": f"folder-{at + 1}", "megabytes": round(e["size"] / 1e6, 1),
+                                 "is_current_clip": str(rel) == want, "same_name": rel.name == wanted.name,
+                                 "same_folder": rel.parent == wanted.parent, "name_contains": wanted.stem.lower() in rel.stem.lower(),
+                                 "used_elsewhere": str(rel) in used, "date": e.get("date")})
+        days = [r["date"] for r in rows if r["used_elsewhere"] and r["date"] is not None]
+        for r in rows:
+            date = r.pop("date")
+            r["days_from_edit"] = min(abs(date - d) for d in days) if days and date is not None else None
+        return rows, paths, folders
 
-        def do_inspect(name):
-            if name not in info:
-                info[name] = self.timed("fetch and inspect", lambda: probe(self.fetch(clips[name])))
-            return info[name]
+    def search(self, shot_index):
+        """Find a clip for one changed shot: a quick look at every clip, then a full render of the best few.
+        The planner only suggests where to look first. The full render and the fixed rules decide."""
+        shot = self.project.shots[shot_index]
+        want, began = self.project.clips[shot["clip"]]["path"], time.time()
+        part = self.approved_frames[shot["at"]:shot["at"] + shot["length"]]
+        rows, paths, folders = self.timed("list", self.candidates, want)
+        order, note, suggested = ranked(rows), None, []
+        if self.planner and order:
+            need = {"start_frame": shot["start"], "length_frames": shot["length"]}
+            try:
+                answer = self.timed("planner", self.planner.suggest, need, rows, [*folders, *paths.values(), self.name])
+                suggested = [c for c in dict.fromkeys(map(str, answer)) if c in order]
+            except PlannerUnavailable as e:
+                note = f"Guided search is unavailable ({e}). Sagit used its own order instead. You can try a guided search again later."
+        order = suggested + [c for c in order if c not in suggested]
 
-        def do_test(name):
-            if name in tested or name in failed:
-                return tested.get(name) or {"not_testable": failed[name]}
-            if do_inspect(name)["frames"] < shot["start"] + shot["length"]:
-                failed[name] = "too short for this shot"
-                return {"not_testable": failed[name]}
-            frames = self.timed("render clips", render_clip, self.fetch(clips[name]), shot["start"], shot["length"], self.project,
-                                self.folder / "clip.mp4")
-            tested[name] = self.timed("compare", score, part, frames)
-            self.log(f"    tested {name} = {clips[name]}: {tested[name]}")
-            return {**tested[name], "passes_threshold": passes(tested[name])}
+        size, room, chosen = {r["clip"]: r["megabytes"] for r in rows}, MAX_MEGABYTES, []
+        for c in order:
+            if len(chosen) < MAX_QUICK and size[c] <= room:
+                chosen.append(c)
+                room -= size[c]
+        frames = part[[0, len(part) // 2, -1]]
 
-        tools = {"list_folder": (folders, do_list), "inspect_clip": (clips, do_inspect), "test_clip": (clips, do_test)}
-        need = {"start_frame": shot["start"], "length_frames": shot["length"], "current_clip_score": self.scores[shot_index]}
-        planner, note, calls, reason = self.planner, None, 0, "limit reached"
-        events = []
-        for f in folders_in_order(folders, MAX_LISTED):       # listing is cheap, so the model is not asked about it
-            events.append({"tool": "list_folder", "target": f, "result": do_list(f)})
-        rows = {clips[r["clip"]]: r for e in events for r in e["result"] if "clip" in r}
-        days = sorted(rows[c["path"]]["date"] for c in self.project.clips.values() if "date" in rows.get(c["path"], {}) and c["path"] != want)
-        for r in rows.values():
-            if "date" in r:
-                date = r.pop("date")
-                if days:
-                    r["days_from_edit"] = min(abs(date - d) for d in days)
-        getattr(planner, "start", lambda: None)()
-        private = lambda: [*folders.values(), *clips.values(), want, self.name]
-        while calls < MAX_CALLS and len(tested) < MAX_CLIPS and time.time() - began < MAX_SECONDS:
-            if all(f in listed for f in folders) and all(c in tested or c in failed or clips[c] == want for c in clips):
-                reason = "every clip was tested or is too short"
+        def look(label):
+            if time.time() - began > QUICK_SECONDS:
+                return "not checked"
+            try:
+                got = quick_look(self.fetch(paths[label]), shot, self.project)
+            except FileNotFoundError:
+                return "no longer in the folder"
+            except subprocess.TimeoutExpired:
+                return "too slow to read"
+            return "too short or unreadable" if got is None else round(float(ssim(frames, got).mean()), 4)
+
+        def look_at_all():
+            with ThreadPoolExecutor(4) as pool:
+                return dict(zip(chosen, pool.map(look, chosen)))
+
+        looks = self.timed("quick checks", look_at_all)
+        quick = dict(sorted(((c, v) for c, v in looks.items() if isinstance(v, float)), key=lambda cv: -cv[1]))
+        unusable = {c: v for c, v in looks.items() if isinstance(v, str) and v != "not checked"}
+        unchecked = [c for c in order if c not in quick and c not in unusable]
+
+        # The best few, and every other clip that looks close, so a second copy or a similar take is never overlooked.
+        best = [c for i, (c, v) in enumerate(quick.items()) if i < BEST or v >= QUICK_NEAR]
+        tested = {}
+        for c in best[:MAX_CLIPS]:
+            if time.time() - began > MAX_SECONDS:
                 break
             try:
-                action = self.timed("planner", planner.next, need, events, private())
-            except PlannerUnavailable as e:
-                note = f"Guided search is unavailable ({e}). Sagit {'finished' if calls else 'searched'} in its fixed order instead. You can try a guided search again later."
-                planner = FixedOrder()
+                got = self.timed("render clips", render_clip, self.fetch(paths[c]), shot["start"], shot["length"], self.project,
+                                 self.folder / "clip.mp4")
+            except ProjectError:
+                unusable[c] = "could not be rendered"
                 continue
-            calls += 1
-            tool, target = action.get("tool"), action.get("target")
-            if tool == "stop":
-                reason = "the search was stopped: nothing left worth testing"
-                break
-            if tool not in tools or target not in tools[tool][0]:
-                events.append({"tool": str(tool)[:20], "target": str(target)[:20], "result": {"error": "unknown tool or label"}})
-                continue
-            result = tools[tool][1](target)
-            events.append({"tool": tool, "target": target, "result": result})
-            if tool == "test_clip" and result.get("passes_threshold"):
-                reason = "a clip passed the threshold"
-                break
-        # Look for twins: every clip with the winner's length or name must be tested before it can be accepted.
-        skipped = []
-        if any(passes(s) for s in tested.values()):
-            for f in list(folders):
-                if f not in listed:
-                    do_list(f)
-            best = max(tested, key=lambda k: tested[k]["ssim"])
-            for c in list(clips):
-                if c in tested or c in failed:
-                    continue
-                twin = (abs(do_inspect(c)["frames"] - info[best]["frames"]) <= 2
-                        or PurePosixPath(clips[c]).name == PurePosixPath(clips[best]).name)
-                if twin and len(tested) < MAX_CLIPS:
-                    do_test(c)
-                elif twin:
-                    skipped.append(c)
-        ranked = sorted(tested.items(), key=lambda kv: -kv[1]["ssim"])
-        result = {"shot": shot_index + 1, "current": want, "planner": type(planner).__name__, "note": note, "planner_steps": calls,
-                  "tested": {clips[k]: v for k, v in ranked}, "too_short": [clips[k] for k in failed],
-                  "not_tested": [clips[c] for c in clips if c not in tested and c not in failed], "search_ended": reason, "match": None}
-        if not ranked or not passes(ranked[0][1]):
-            result["why"] = "We couldn't find a reliable match. No tested clip reached the match threshold."
+            tested[c] = self.timed("compare", score, part, got)
+            self.log(f"    {paths[c]}: quick {quick[c]}, full {tested[c]}")
+        waiting = [c for c in best if c not in tested and c not in unusable]
+
+        ranking = sorted(tested.items(), key=lambda cv: -cv[1]["ssim"])
+        result = {"shot": shot_index + 1, "current": want, "suggested": [paths[c] for c in suggested], "note": note,
+                  "quick": {paths[c]: v for c, v in quick.items()}, "tested": {paths[c]: v for c, v in ranking},
+                  "unusable": {paths[c]: v for c, v in unusable.items()}, "not_checked": len(unchecked),
+                  "folders_not_opened": max(0, len(folders) - MAX_FOLDERS), "seconds": round(time.time() - began, 1), "match": None}
+        none = "We couldn't find a reliable match. "
+        if not ranking or not passes(ranking[0][1]):
+            result["why"] = none + "No tested clip reached the match threshold."
+        elif unchecked or waiting or result["folders_not_opened"]:
+            result["why"] = none + "Some clips could not be checked within the limits, so a better one may exist."
         else:
-            lead = round(ranked[0][1]["ssim"] - (ranked[1][1]["ssim"] if len(ranked) > 1 else 0), 4)
-            result["lead"] = lead
-            if skipped:
-                result["why"] = "We couldn't find a reliable match. Some possible copies could not be tested within the limits."
-            elif lead < RULES["margin"]:
-                result["why"] = "We couldn't find a reliable match. Two clips match almost equally well, so Sagit will not choose."
+            result["lead"] = lead = round(ranking[0][1]["ssim"] - (ranking[1][1]["ssim"] if len(ranking) > 1 else 0), 4)
+            if lead < RULES["margin"]:
+                result["why"] = none + "Two clips match almost equally well, so Sagit will not choose."
             else:
-                result["match"] = clips[ranked[0][0]]
-                result["why"] = f"Score {ranked[0][1]['ssim']} is above {RULES['ssim']}, and {lead} ahead of the next-best clip."
+                result["match"] = paths[ranking[0][0]]
+                result["why"] = f"Score {ranking[0][1]['ssim']} is above {RULES['ssim']}, and {lead} ahead of the next-best clip."
         return result
 
     def repair(self, results):

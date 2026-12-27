@@ -1,22 +1,26 @@
-"""Does the AI model find the right clip in fewer renders than a fixed order, in a folder of 40 clips?
+"""Can Sagit find the right clip in a folder of 40, how long does it take, and does it ever pick a wrong one?
 
-The pictures and scores are real: 40 different pieces cut from sets A and B, scored by the fixed comparer against a
-compressed copy. Names, dates, folders and lengths are made up by the rules below, because our footage has none.
-A score is measured once and looked up afterwards, so "renders" means clips the search asked to test.
+The pictures are real: 40 different two-second pieces cut from sets A and B. Quick looks and full renders run on the real files.
+Names, dates and folders are made up by the rules below, because our footage has none that are useful.
 
-Usage: python bigfolder.py scores SET_A SET_B OUT.json    |    python bigfolder.py run SCORES.json OUT.json SEED [SEED...]
+The first version of this test (December 27, 2026, in git history) looked scores up in a table and tested one clip at a time.
+The scenarios are unchanged, so seeds 1 to 5 with the pieces from offset 0 are the same 20 searches.
+
+Usage: python bigfolder.py pieces SET_A SET_B FOLDER OFFSET
+       python bigfolder.py run FOLDER OUT.json SEED [SEED...]
 """
 import json
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
-import time
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from unittest import mock
 
 import sagit
-from planner import FixedOrder, Gemini, RankedOrder
+from compare import read_frames
+from planner import Gemini, ranked
 
 PIECE, SHOT = 60, 50
 STORIES = {
@@ -27,27 +31,19 @@ STORIES = {
 }
 
 
-def scores(a, b, out):
-    from compare import read_frames, score
-    pieces = {}
+def pieces(a, b, folder, offset):
+    """Cut the pieces: source/ holds full-size copies, approved/ holds the small, compressed "approved video" of each."""
+    found = {}
     for f in [*sorted(Path(a).glob("A?.mp4")), *sorted(Path(b).glob("B?.mp4"))]:
-        v = read_frames(f)
-        for i in range(0, len(v) - PIECE + 1, PIECE):
-            pieces[f"{f.stem}-{i // PIECE}"] = (f, i, v[i:i + PIECE])
-    keep = random.Random(0).sample(sorted(pieces), 40)
-    table = {}
-    with tempfile.TemporaryDirectory() as tmp:
-        for t in keep:
-            f, i, v = pieces[t]
-            c = Path(tmp) / "c.mp4"
-            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(f), "-vf", f"trim=start_frame={i}:end_frame={i + PIECE},setpts=PTS-STARTPTS,"
-                            "scale=540:960", "-an", "-c:v", "libx264", "-crf", "30", "-pix_fmt", "yuv420p", str(c)], check=True)
-            approved = read_frames(c)[5:5 + SHOT]
-            table[t] = {k: score(approved, pieces[k][2][5:5 + SHOT]) for k in keep}
-    Path(out).write_text(json.dumps(table))
-    right = [table[k][k]["ssim"] for k in keep]
-    wrong = [table[a][b]["ssim"] for a in keep for b in keep if a != b]
-    print(len(keep), "pieces; right clip lowest", min(right), "; wrong clip highest", max(wrong))
+        for i in range(int(offset), sagit.probe(f)["frames"] - PIECE + 1, PIECE):
+            found[f"{f.stem}-{i // PIECE}"] = (f, i)
+    for name in random.Random(0).sample(sorted(found), 40):
+        f, i = found[name]
+        for kind, extra in (("source", ["-crf", "18"]), ("approved", ["-crf", "30", "-s", "540x960"])):
+            out = Path(folder) / kind / f"{name}.mp4"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(f), "-vf", f"trim=start_frame={i}:end_frame={i + PIECE},setpts=PTS-STARTPTS",
+                            "-an", "-c:v", "libx264", *extra, "-pix_fmt", "yuv420p", str(out)], check=True)
 
 
 def scenario(story, seed, pieces):
@@ -59,7 +55,7 @@ def scenario(story, seed, pieces):
     files, number = {}, {f: r.randint(1, 40) for f in folders}
 
     def add(piece, folder, name, date, frames=None):
-        files[f"{folder}/{name}"] = {"piece": piece, "date": date, "frames": frames or r.randint(60, 600), "size": r.randint(3, 60) * 10 ** 6}
+        files[f"{folder}/{name}"] = {"piece": piece, "date": date, "length": frames or r.randint(60, 600), "size": r.randint(3, 60) * 10 ** 6}
         return f"{folder}/{name}"
 
     n, edit_day = r.randint(41, 99), 7 * r.randint(0, 3)
@@ -86,65 +82,65 @@ def scenario(story, seed, pieces):
 
 
 class Store:
-    def __init__(self, files):
-        self.files = files
+    def __init__(self, files, folder):
+        self.files, self.folder = files, folder
 
     def list(self, rel=""):
-        rel = "" if rel == "." else rel
         if not rel:
             return [{"name": f, "folder": True, "size": 0} for f in sorted({p.split("/")[0] for p in self.files})]
-        return [{"name": p.split("/")[1], "folder": False, "size": d["size"], "date": d["date"], "frames": d["frames"]}
+        return [{"name": p.split("/")[1], "folder": False, "size": d["size"], "date": d["date"]}
                 for p, d in sorted(self.files.items()) if p.startswith(rel + "/")]
 
     def fetch(self, rel, target):
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(rel)
+        shutil.copyfile(self.folder / "source" / f"{self.files[rel]['piece']}.mp4", target)
 
 
-def search(files, wrong, others, planner, table, target):
-    order = []
-    with tempfile.TemporaryDirectory() as tmp:
+def search(files, wrong, others, planner, folder, piece):
+    with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
         job = sagit.Job.__new__(sagit.Job)
-        job.store, job.name, job.folder, job.planner, job.approved_path = Store(files), "garden-final.kdenlive", Path(tmp), planner, None
-        job.log, job.sums, job.seconds, job.scores = (lambda *a: None), {}, {}, [table[target][files[wrong]["piece"]]]
+        job.store, job.name, job.folder, job.planner, job.approved_path = Store(files, folder), "garden-final.kdenlive", Path(tmp), planner, None
+        job.log, job.sums, job.seconds = (lambda *a: None), {}, {}
         clips = {str(i): {"path": p, "proxy": None} for i, p in enumerate([wrong, *others])}
-        job.project = mock.Mock(shots=[{"at": 0, "start": 5, "length": SHOT, "clip": "0"}], clips=clips)
-        job.approved_frames = [None] * SHOT
-
-        def path(p):
-            return PurePosixPath(*Path(p).relative_to(Path(tmp) / "files").parts).as_posix()
-
-        def render_clip(p, *a):
-            order.append(path(p))
-            return files[path(p)]["piece"]
-        with mock.patch.object(sagit, "probe", lambda p: {"frames": files[path(p)]["frames"]}), \
-                mock.patch.object(sagit, "render_clip", render_clip), mock.patch.object(sagit, "score", lambda a, piece: table[target][piece]):
-            return job.search(0), order
+        job.project = mock.Mock(shots=[{"at": 0, "start": 5, "length": SHOT, "clip": "0"}], clips=clips, profile="vertical_hd_30",
+                                width=1080, height=1920, fps=30.0)
+        job.approved_frames = read_frames(folder / "approved" / f"{piece}.mp4")[5:5 + SHOT]
+        rows, paths, _ = job.candidates(wrong)
+        return job.search(0), job.seconds, [paths[c] for c in ranked(rows)[:3]]
 
 
-def run(table_file, out, *seeds):
-    table, rows = json.loads(Path(table_file).read_text()), []
+def run(folder, out, *seeds):
+    folder, rows = Path(folder), []
+    names = sorted(p.stem for p in (folder / "source").glob("*.mp4"))
+    assert len(names) == 40
     for story in STORIES:
         for seed in seeds:
-            files, wrong, right, others = scenario(story, seed, sorted(table))
-            for name, planner in (("fixed", FixedOrder()), ("ranked", RankedOrder()), ("model", Gemini())):
-                if name == "model":
-                    time.sleep(12)       # stay far below the per-minute limit
-                r, order = search(files, wrong, others, planner, table, files[right]["piece"])
-                rows.append({"story": story, "seed": seed, "search": name, "found": r["match"] == right, "wrong_match": r["match"] not in (None, right),
-                             "renders_to_right_clip": order.index(right) + 1 if right in order else None, "renders": len(order),
-                             "requests": getattr(planner, "requests", 0), "note": r["note"], "why": r["why"]})
+            files, wrong, right, others = scenario(story, seed, names)
+            piece = files[right]["piece"]
+            for kind in ("ranking", "model", "right clip removed"):
+                planner = Gemini() if kind == "model" else None
+                here = {k: v for k, v in files.items() if kind != "right clip removed" or k != right}
+                r, seconds, first = search(here, wrong, others, planner, folder, piece)
+                scores = [s["ssim"] for p, s in r["tested"].items() if p != right]
+                rows.append({"story": story, "seed": seed, "kind": kind, "found": r["match"] == right, "wrong_match": r["match"] not in (None, right),
+                             "right_quick": r["quick"].get(right), "right_full": (r["tested"].get(right) or {}).get("ssim"), "best_wrong_full": max(scores),
+                             "best_wrong_quick": max(v for p, v in r["quick"].items() if p != right), "quick_checks": len(r["quick"]),
+                             "renders": len(r["tested"]), "not_checked": r["not_checked"], "seconds": r["seconds"], "parts": seconds,
+                             "right_in_first_3": right in first, "right_in_model_3": right in r["suggested"] if planner else None,
+                             "requests": planner.requests if planner else 0, "note": r["note"], "why": r["why"]})
                 x = rows[-1]
-                print(f"{story:13} seed {seed} {name:7} found {str(x['found']):5} right clip at render {x['renders_to_right_clip']} of {x['renders']}, "
-                      f"requests {x['requests']}{' | ' + r['note'][:75] if r['note'] else ''}", flush=True)
-    Path(out).write_text(json.dumps(rows, indent=1))
+                print(f"{story:13} seed {seed:2} {kind:18} match {'right' if x['found'] else 'WRONG' if x['wrong_match'] else 'none':5} | quick checks {x['quick_checks']}, "
+                      f"right clip {x['right_quick']}, best wrong {x['best_wrong_quick']} | renders {x['renders']}, right {x['right_full']}, best wrong {x['best_wrong_full']} | "
+                      f"{x['seconds']} s | requests {x['requests']}{' | ' + r['note'][:60] if r['note'] else ''}", flush=True)
+                Path(out).write_text(json.dumps(rows, indent=1))
     print()
-    for story in [*STORIES, "all"]:
-        for name in ("fixed", "ranked", "model"):
-            s = [x for x in rows if x["search"] == name and story in (x["story"], "all")]
-            print(f"{story:13} {name:7} found {sum(x['found'] for x in s)}/{len(s)}  average renders {sum(x['renders'] for x in s) / len(s):.1f}  "
-                  f"wrong matches {sum(x['wrong_match'] for x in s)}  requests {sum(x['requests'] for x in s)}")
+    for kind in ("ranking", "model", "right clip removed"):
+        s = [x for x in rows if x["kind"] == kind]
+        print(f"{kind:18} right clip found {sum(x['found'] for x in s)}/{len(s)} | wrong matches {sum(x['wrong_match'] for x in s)} | "
+              f"renders {sum(x['renders'] for x in s) / len(s):.1f} | seconds {sum(x['seconds'] for x in s) / len(s):.1f} (longest {max(x['seconds'] for x in s)}) | "
+              f"requests {sum(x['requests'] for x in s)} | right clip among the first 3: ranking {sum(x['right_in_first_3'] for x in s)}, "
+              f"model {sum(bool(x['right_in_model_3']) for x in s)}")
 
 
 if __name__ == "__main__":
-    {"scores": scores, "run": run}[sys.argv[1]](*sys.argv[2:])
+    {"pieces": pieces, "run": run}[sys.argv[1]](*sys.argv[2:])

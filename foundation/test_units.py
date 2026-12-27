@@ -86,22 +86,21 @@ class Box(unittest.TestCase):
 
 
 class Scripted:
-    def __init__(self, *actions):
-        self.actions, self.seen = list(actions), []
+    def __init__(self, answer):
+        self.answer, self.seen = answer, []
 
-    def next(self, need, events, private):
-        self.seen.append(json.dumps([need, events]))
-        a = self.actions.pop(0) if self.actions else {"tool": "stop"}
-        if isinstance(a, Exception):
-            raise a
-        return a
+    def suggest(self, need, rows, private):
+        self.seen.append(planner.table(need, rows))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
 
 
 class Search(unittest.TestCase):
-    """The planner may suggest anything. Only measurements may accept a clip."""
+    """The planner may suggest anything. Only full measurements may accept a clip."""
 
-    def search(self, plan, looks):
-        """looks: file -> picture number. The approved shot is picture 1."""
+    def search(self, plan, looks, quick=None):
+        """looks: file -> picture number. The approved shot is picture 1. quick: file -> what the quick look shows instead."""
         rng = np.random.default_rng(1)
         pictures = {n: rng.integers(0, 255, (1, 240, 135), dtype=np.uint8).repeat(10, 0) for n in range(9)}
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -114,70 +113,87 @@ class Search(unittest.TestCase):
         job.project = mock.Mock(shots=[{"at": 0, "start": 0, "length": 10, "clip": "1"}], clips={"1": {"path": "card2/ACME.mp4", "proxy": "proxy/p.mkv"}})
         job.approved_path = "approved.mp4"
         job.approved_frames = pictures[1]
-        with mock.patch.object(sagit, "probe", lambda p: {"frames": 10 + len(p.parent.name) * 0}), \
-                mock.patch.object(sagit, "render_clip", lambda p, *a: pictures[looks[p.relative_to(tmp / "job/files").as_posix()]]):
+        self.rendered = []
+
+        def show(table):
+            def f(p, *a):
+                name = p.relative_to(tmp / "job/files").as_posix()
+                if table is looks:
+                    self.rendered.append(name)
+                return pictures[table[name]] if table[name] is not None else None
+            return f
+        with mock.patch.object(sagit, "quick_look", lambda *a: None if (v := show({**looks, **(quick or {})})(*a)) is None else v[:3]), \
+                mock.patch.object(sagit, "render_clip", show(looks)):
             return job.search(0)
 
     LOOKS = {"card1/ACME.mp4": 1, "card1/other.mp4": 3, "card2/ACME.mp4": 2}
 
-    def test_fixed_order(self):
-        r = self.search(planner.FixedOrder(), self.LOOKS)
-        self.assertEqual(r["match"], "card1/ACME.mp4")
+    def test_without_a_model(self):
+        r = self.search(None, self.LOOKS)
+        self.assertEqual((r["match"], r["note"]), ("card1/ACME.mp4", None))
+
+    def test_the_right_clip_is_found_last_among_many(self):
+        r = self.search(None, {**{f"a/{i:03}.mp4": 3 + i % 6 for i in range(150)}, "card2/ACME.mp4": 2, "z/9.mp4": 1})
+        self.assertEqual((r["match"], len(self.rendered), len(r["quick"])), ("z/9.mp4", sagit.BEST, 151))
 
     def test_answer_cannot_decide(self):
-        r = self.search(Scripted({"tool": "match", "target": "clip-1"}, {"tool": "stop", "target": "clip-1", "match": "clip-1"}), self.LOOKS)
+        for answer in (["clip-2"], ["match", "../../etc/passwd", 7, None, {"match": "clip-2"}], ["clip-3"]):
+            r = self.search(Scripted(answer), self.LOOKS)
+            self.assertEqual(r["match"], "card1/ACME.mp4")
+            r = self.search(Scripted(answer), {k: v for k, v in self.LOOKS.items() if v != 1})
+            self.assertIsNone(r["match"])
+
+    def test_a_good_quick_look_is_not_enough(self):
+        r = self.search(None, {"card1/ACME.mp4": 4, "card2/ACME.mp4": 2}, quick={"card1/ACME.mp4": 1})
+        self.assertEqual(r["quick"], {"card1/ACME.mp4": 1.0})
         self.assertIsNone(r["match"])
-        self.assertIsNone(self.search(Scripted({"tool": "list_folder", "target": "../.."}, {"tool": "test_clip", "target": "card1/ACME.mp4"},
-                                               {"tool": "run", "target": "rm -rf /"}), self.LOOKS)["match"])
 
-    def test_endless_answers_stop_at_the_limit(self):
-        r = self.search(Scripted(*[{"tool": "list_folder", "target": "folder-1"}] * 99), self.LOOKS)
-        self.assertEqual((r["match"], r["planner_steps"]), (None, sagit.MAX_CALLS))
-
-    def test_twin_the_planner_never_tried_blocks_the_match(self):
-        r = self.search(Scripted({"tool": "test_clip", "target": "clip-1"}),
-                        {**self.LOOKS, "card3/copy.mp4": 1})
+    def test_a_second_copy_blocks_the_match(self):
+        r = self.search(Scripted(["clip-1"]), {**self.LOOKS, "card3/copy.mp4": 1})
         self.assertIsNone(r["match"])
         self.assertIn("equally well", r["why"])
 
-    def test_proxies_and_the_approved_video_are_not_candidates(self):
-        r = self.search(planner.FixedOrder(), {**self.LOOKS, "proxy/p.mkv": 1, "approved.mp4": 1})
-        self.assertEqual(r["match"], "card1/ACME.mp4")
-        self.assertNotIn("proxy/p.mkv", r["tested"])
+    def test_more_close_clips_than_can_be_rendered(self):
+        r = self.search(None, {**{f"a/{i}.mp4": 3 for i in range(9)}, "card2/ACME.mp4": 2, "z.mp4": 1}, quick={f"a/{i}.mp4": 1 for i in range(9)})
+        self.assertIsNone(r["match"])
 
-    def test_model_unavailable_uses_fixed_order(self):
+    def test_limits_never_end_in_a_guess(self):
+        for limit, value in (("MAX_QUICK", 1), ("QUICK_SECONDS", -1), ("MAX_SECONDS", -1), ("MAX_FOLDERS", 2)):
+            with mock.patch.object(sagit, limit, value):
+                self.assertIsNone(self.search(None, self.LOOKS)["match"], limit)
+
+    def test_short_and_unreadable_clips_are_reported(self):
+        r = self.search(None, {**self.LOOKS, "bad.mp4": None})
+        self.assertEqual((r["match"], r["unusable"]), ("card1/ACME.mp4", {"bad.mp4": "too short or unreadable"}))
+
+    def test_proxies_and_the_approved_video_are_not_candidates(self):
+        r = self.search(None, {**self.LOOKS, "proxy/p.mkv": 1, "approved.mp4": 1})
+        self.assertEqual(r["match"], "card1/ACME.mp4")
+        self.assertNotIn("proxy/p.mkv", r["quick"])
+
+    def test_model_unavailable(self):
         r = self.search(Scripted(planner.PlannerUnavailable("limit")), self.LOOKS)
         self.assertEqual(r["match"], "card1/ACME.mp4")
-        self.assertIn("fixed order", r["note"])
+        self.assertIn("its own order", r["note"])
 
     def test_request_limits(self):
         usage = Path(self.enterContext(tempfile.TemporaryDirectory())) / "usage.json"
-        g = planner.Gemini(base="http://127.0.0.1:9", usage_file=usage, per_day=20)
-        for _ in range(g.PER_SEARCH):
-            with self.assertRaisesRegex(planner.PlannerUnavailable, "no usable answer"):
-                g.next(NEED, [], [])
-        with self.assertRaisesRegex(planner.PlannerUnavailable, "allowance"):
-            g.next(NEED, [], [])
-        now = time.time()
-        for past, words in (([now] * g.PER_MINUTE, "minute"), ([now - 3600] * 20, "today")):
+        g, now = planner.Gemini(base="http://127.0.0.1:9", usage_file=usage, per_day=20), time.time()
+        for past, words in (([], "no usable answer"), ([now] * g.PER_MINUTE, "minute"), ([now - 3600] * 20, "today"), ([now - 90000] * 20, "no usable answer")):
             usage.write_text(json.dumps(past))
-            g.start()
             with self.assertRaisesRegex(planner.PlannerUnavailable, words):
-                g.next(NEED, [], [])
-        usage.write_text(json.dumps([now - 90000] * 20))
-        g.start()
-        with self.assertRaisesRegex(planner.PlannerUnavailable, "no usable answer"):
-            g.next(NEED, [], [])
+                g.suggest(NEED, [], [])
+        self.assertEqual(g.requests, 2)
 
     def test_no_real_names_reach_the_planner(self):
-        plan = Scripted({"tool": "test_clip", "target": "clip-1"})
+        plan = Scripted(["clip-1"])
         self.search(plan, self.LOOKS)
-        for name in ("acme", "card1", "secret", "other"):
-            self.assertNotIn(name, " ".join(plan.seen).lower())
-        need, events = json.loads(plan.seen[-1])
-        self.assertIn("SAME NAME", planner.table(need, events))
+        for name in ("acme", "card1", "secret", "other.mp4"):
+            self.assertNotIn(name, plan.seen[0].lower())
+        self.assertIn("SAME NAME", plan.seen[0])
         with self.assertRaises(planner.PlannerUnavailable):
             planner.check_private('{"x": "Acme.mp4"}', ["card2/ACME.mp4"])
+        planner.check_private(plan.seen[0], ["folder/clip.mp4"])      # our own words, not a leak
 
 
 class Frames(unittest.TestCase):
@@ -188,6 +204,11 @@ class Frames(unittest.TestCase):
         every, part = compare.read_frames(v), compare.read_frames(v, 40, 50)
         self.assertEqual((len(every), len(part)), (120, 50))
         self.assertTrue((part == every[40:90]).all())
+        shape = mock.Mock(width=270, height=480, fps=30.0)
+        got = sagit.quick_look(v, {"start": 40, "length": 50}, shape)
+        self.assertTrue((abs(got.astype(int) - every[[40, 65, 89]]) <= 2).all())
+        self.assertIsNotNone(sagit.quick_look(v, {"start": 0, "length": 120}, shape))
+        self.assertIsNone(sagit.quick_look(v, {"start": 40, "length": 81}, shape))
 
 
 class Paths(unittest.TestCase):

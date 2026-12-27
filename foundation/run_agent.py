@@ -21,6 +21,6 @@ for case in sys.argv[4:]:
     s = r["searches"][0]
     names = [n for n in ("vid_", "card", "garden", "notebook", ".mp4") if n in " ".join(p.sent).lower()]
     print(f"{case} | {model} {thinking} | {r['result']} | match {s['match']} | requests {p.requests} tokens {p.tokens} "
-          f"| clips tested {len(s['tested'])} | planner {r['seconds'].get('planner')} s | {s['search_ended']} | real names sent: {names or 'none'}"
-          f"{' | ' + s['note'] if s['note'] else ''}\n    steps: {' > '.join(p.steps)}", flush=True)
-    (out / f"{case}-{model}-{thinking}.json").write_text(json.dumps({**r, "sent_to_model": p.sent, "steps": p.steps}, indent=1))
+          f"| quick checks {len(s['quick'])}, full renders {len(s['tested'])} | {r['seconds']} | real names sent: {names or 'none'}"
+          f"{' | ' + s['note'] if s['note'] else ''}\n    suggested first: {s['suggested']}", flush=True)
+    (out / f"{case}-{model}-{thinking}.json").write_text(json.dumps({**r, "sent_to_model": p.sent}, indent=1))
