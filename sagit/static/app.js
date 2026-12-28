@@ -236,7 +236,8 @@ function result() {
       h("div", { class: "next" }, h("p", { class: "quiet" }, `${r.project}, checked ${when(r.started)} against approved version ${r.version.n}`),
       h("div", { class: "acts" },
         r.result === "repaired" && live && h("a", { class: "button main", href: `/download/${r.id}` }, state.demo ? "Download repaired project file" : "Download repaired project"),
-        !fix.length || r.result !== "repair" ? again(r.result === "repaired" ? "" : "main") : null))), media ? player(r) : "",
+        r.code === "box-access" && !state.demo && h("button", { class: "main", onclick: change }, "Choose another folder"),
+        !fix.length || r.result !== "repair" ? again(r.result === "repaired" || r.code === "box-access" ? "" : "main") : state.demo ? null : again("")))), media ? player(r) : "",
     r.result === "repair" ? decision(r, fix) : r.result === "unresolved" ? decision(r, []) : "",
     r.shots.length ? proof(r) : "", state.demo ? "" : side());
   if (open.length) $("#player")?.dispatchEvent(new CustomEvent("goto", { detail: open[0] }));

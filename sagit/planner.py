@@ -44,8 +44,8 @@ def table(need, rows):
 class Gemini:
     """Google Gemini through a Fly.io connector. The key stays in the connector.
 
-    Free tier: 500 requests a day and about 15 a minute. The private product stops at 350 a day, so that 150 stay
-    free for the public demo, which has its own limits (start.sh). Counts are kept in a file, because the Sprite sleeps.
+    Free tier: 500 requests a day and about 15 a minute. The private product stops at 350 a day and 8 a minute.
+    The public demo uses the same key and stops at 150 a day and 6 a minute (start.sh), so together they stay below both limits. Counts are kept in a file, because the Sprite sleeps.
     """
     TIMEOUT = 25
 
@@ -54,7 +54,7 @@ class Gemini:
         self.base = (base or os.environ.get("SAGIT_GEMINI_URL", "")).rstrip("/")
         self.usage_file = Path(usage_file or os.environ.get("SAGIT_USAGE_FILE", Path.home() / ".sagit-model-usage.json"))
         self.per_day = per_day or int(os.environ.get("SAGIT_MODEL_PER_DAY", "350"))
-        self.per_minute = int(os.environ.get("SAGIT_MODEL_PER_MINUTE", "12"))
+        self.per_minute = int(os.environ.get("SAGIT_MODEL_PER_MINUTE", "8"))
         self.requests, self.sent, self.tokens = 0, [], 0
 
     def _reserve(self):

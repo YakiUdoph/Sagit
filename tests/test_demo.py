@@ -1,4 +1,6 @@
 """The public demo: what a visitor can't do, and the limits. Runs without Kdenlive or Box."""
+import hashlib
+import importlib.util
 import json
 import os
 import sys
@@ -12,6 +14,7 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "sagit"), str(HERE)]
 import demo  # noqa: E402
+import stand_in_box  # noqa: E402
 import test_web  # noqa: E402
 import worker  # noqa: E402
 from project import ProjectError  # noqa: E402
@@ -131,6 +134,58 @@ class Visitor(unittest.TestCase):
         with mock.patch.object(worker, "add_version"), mock.patch.object(worker, "check") as check, self.assertRaises(ProjectError):
             worker.demo(ws, mock.Mock())
         check.assert_not_called()
+
+
+
+class Inventory(unittest.TestCase):
+    """Before the demo is connected to Box, and after any change there: nothing except the approved files may be visible."""
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("inventory", SAMPLE.with_name("inventory.py"))
+        self.tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.tool)
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.files = {"day1/a.mp4": b"one", "day2/b.mp4": b"two", "p.kdenlive": b"three"}
+        self.approved = {f: {"size": len(d), "sha1": hashlib.sha1(d).hexdigest()} for f, d in self.files.items()}
+        for f, d in self.files.items():
+            self.put(f"Sagit demo/{f}", d)
+        (self.tmp / "trash").mkdir()
+
+    def put(self, name, data=b"private"):
+        (self.tmp / name).parent.mkdir(parents=True, exist_ok=True)
+        (self.tmp / name).write_bytes(data)
+
+    def look(self, folder="Sagit demo", extra=()):
+        server = stand_in_box.make(self.tmp / folder, 0, self.tmp / "trash", [self.tmp / e for e in extra])
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return self.tool.inventory(self.tool.BoxStore(f"http://127.0.0.1:{server.server_port}", "1", retry=()), self.approved)
+
+    def test_only_the_approved_files(self):
+        lines, wrong, rules = self.look()
+        self.assertEqual(wrong, [])
+        self.assertEqual(len(rules), 1 + 3 + 3)           # the top level, three folders, three files
+        self.assertFalse([r for r in rules if "*" in r or "trash" in r])
+
+    def test_anything_else_stops_it(self):
+        self.put("Sagit demo/day1/extra.mp4")
+        self.assertEqual(self.look()[1], ["file that is not part of the demo: Sagit demo/day1/extra.mp4"])
+        (self.tmp / "Sagit demo/day1/extra.mp4").unlink()
+        self.put("Sagit Test Footage/job/VID_1.mp4")
+        self.put("Get Started.pdf")
+        self.assertEqual(len(self.look(extra=["Sagit Test Footage", "Get Started.pdf"])[1]), 4)
+        self.put("trash/VID_9.mp4")
+        self.assertEqual(self.look()[1], ["file in the Trash: VID_9.mp4"])
+
+    def test_a_changed_or_missing_file_stops_it(self):
+        self.put("Sagit demo/day1/a.mp4", b"ONE")
+        (self.tmp / "Sagit demo/p.kdenlive").unlink()
+        self.assertEqual(self.look()[1], ["file that differs from the approved one: Sagit demo/day1/a.mp4", "approved file that is missing: p.kdenlive"])
+
+    def test_a_failure_is_not_an_empty_account(self):
+        with self.assertRaises(ProjectError):
+            self.tool.inventory(self.tool.BoxStore("http://127.0.0.1:9", "1", retry=()), self.approved)
 
 
 if __name__ == "__main__":

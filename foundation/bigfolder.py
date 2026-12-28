@@ -101,7 +101,7 @@ def search(files, wrong, others, planner, folder, piece):
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
         job = engine.Job.__new__(engine.Job)
         job.store, job.name, job.folder, job.planner, job.approved_path = Store(files, folder), "garden-final.kdenlive", Path(tmp), planner, None
-        job.tell, job.sums, job.seconds = (lambda what, **facts: None), {}, {}
+        job.tell, job.sums, job.seconds, job.known = (lambda what, **facts: None), {}, {}, {}
         clips = {str(i): {"path": p, "proxy": None} for i, p in enumerate([wrong, *others])}
         job.project = mock.Mock(shots=[{"at": 0, "start": 5, "length": SHOT, "clip": "0"}], clips=clips, profile="vertical_hd_30",
                                 width=1080, height=1920, fps=30.0)
