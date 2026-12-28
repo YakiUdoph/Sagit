@@ -15,8 +15,17 @@ fi
 $S apt-get update -qq; $S apt-get install -y -qq --no-install-recommends libopengl0 libegl1 libgl1 dbus python3-numpy gcc libc6-dev >/dev/null
 gcc -shared -fPIC -w -o /opt/sagit/messages.so "$HERE/messages.c"
 mkdir -p bin home run; chmod 700 run
+# These programs open files that may be damaged or hostile. They get no network, no way to gain rights, no access to the
+# Sprite's own control socket and a limit on file size.
+cat > bin/contained <<'X'
+#!/bin/bash
+exec unshare --map-root-user --mount --net -- /bin/sh -c 'mount -t tmpfs none /.sprite && exec unshare --user --map-user=1000 --map-group=1000 -- \
+  setpriv --no-new-privs prlimit --fsize=4294967296 -- "$@"' sh "$@"
+X
+chmod +x bin/contained
 for t in kdenlive melt ffmpeg ffprobe; do cat > bin/$t <<X
 #!/bin/bash
+[ -n "\${SAGIT_CONTAINED:-}" ] || SAGIT_CONTAINED=1 exec /opt/sagit/bin/contained "\$0" "\$@"
 export LD_LIBRARY_PATH=$A/usr/lib QT_PLUGIN_PATH=$A/usr/plugins QT_QPA_PLATFORM=offscreen XDG_DATA_DIRS=$A/usr/share:/usr/share
 export MLT_REPOSITORY=$A/usr/lib/mlt-7/ MLT_DATA=$A/usr/share/mlt-7/ MLT_PROFILES_PATH=$A/usr/share/mlt-7/profiles/
 export MLT_PRESETS_PATH=$A/usr/share/mlt-7/presets/ MLT_ROOT_DIR=$A/usr/ MLT_APPDIR=$A/usr/ FREI0R_PATH=$A/usr/lib/frei0r-1

@@ -70,6 +70,10 @@ class Visitor(unittest.TestCase):
         settings = Workspace(self.root / "visitors" / cookie.split("=")[1]).read("settings.json")
         self.assertEqual((settings["folder"]["id"], settings["project"]), ("7", "glass-and-notebook.kdenlive"))
 
+    def test_first_visit(self):
+        state = self.state()
+        self.assertEqual((state["busy"], state["demo"], state["checks"], state["recorded"], state["left"]), (False, True, [], None, demo.PER_DAY))
+
     def test_visitors_cannot_see_each_other(self):
         self.go.set()
         a = self.post("/api/check")[2]

@@ -17,5 +17,5 @@ case "$1" in
   demo)
     . "$HOME/demo.env"      # SAGIT_BOX_FOLDER: the folder with the sample, in the Box account that holds nothing else
     export SAGIT_BOX_FOLDER SAGIT_SAMPLE="$PWD/../demo/files.json" SAGIT_MODEL_PER_DAY=150 SAGIT_MODEL_PER_MINUTE=6
-    exec "$SAGIT_PYTHON" demo.py "$HOME/demo" 8080 ;;
+    exec "$SAGIT_PYTHON" demo.py "${DEMO_FOLDER:-$HOME/demo}" 8080 ;;
 esac

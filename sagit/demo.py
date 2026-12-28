@@ -59,6 +59,8 @@ class Line:
 
     def place(self, visitor):
         """None: not in line. 0: running. Otherwise the number of jobs ahead."""
+        if visitor is None:
+            return None
         if self.now == visitor:
             return 0
         return next((i + 1 for i, (v, _) in enumerate(self.jobs) if v == visitor), None)

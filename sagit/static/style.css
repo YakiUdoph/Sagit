@@ -48,10 +48,14 @@ button:disabled { opacity: 0.55; cursor: progress; }
 
 /* Two strips of shots. A swapped shot drops out of line, so the break is visible before any text is read. */
 .strips { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; }
+.strips .rows { display: none; }
 .strips .names { display: grid; grid-template-rows: 1fr 1fr 30px; color: var(--dim); font-size: 0.875rem; align-items: center; }
 .strips ol { list-style: none; display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 30px; }
 .strips li { flex: 0 0 auto; }
 .sample { flex: 0 1 auto; min-width: 0; max-width: 100%; display: grid; gap: 4px; }
+.sample .strips img { height: clamp(104px, 14vw, 180px); }
+.about { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 26px; max-width: 76ch; }
+.about ul { padding-left: 1.2em; display: grid; gap: 8px; color: var(--dim); }
 .strips li :is(button, .still) { display: grid; gap: 6px; padding: 0; border: 0; background: none; justify-items: start; border-radius: 6px; }
 .strips li.now button { background: linear-gradient(var(--dim), var(--dim)) bottom / 100% 2px no-repeat; }
 .strips img { display: block; height: clamp(92px, 11vw, 128px); width: auto; border-radius: 5px; background: var(--panel); }
@@ -137,6 +141,7 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
   dd + dt { margin-top: 10px; }
   .strips { grid-template-columns: minmax(0, 1fr); }
   .strips .names { display: none; }
+  .strips .rows { display: block; font-size: 0.875rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .strips li:is(.repair, .unresolved) img + img { animation: drop 0.5s 0.25s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }

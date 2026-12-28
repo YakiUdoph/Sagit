@@ -90,17 +90,14 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         for k, v in {**HEADERS, **self.extra, "Content-Type": kind, "Cache-Control": "no-store", **{k.replace("_", "-"): v for k, v in more.items()}}.items():
             self.send_header(k, v)
-        if length is None:
-            self.send_header("Connection", "close")
-            self.close_connection = True
-        else:
+        self.send_header("Connection", "close")             # no idle connections: a reused one could close just as it is needed
+        self.close_connection = True
+        if length is not None:
             self.send_header("Content-Length", str(length))
         self.end_headers()
 
     def send_json(self, data, status=200):
         body = json.dumps(data).encode()
-        if status >= 400:
-            self.close_connection = True          # the request body may not have been read
         self.start(status, "application/json", len(body))
         if self.command != "HEAD":
             self.wfile.write(body)

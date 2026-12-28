@@ -123,7 +123,12 @@ function demo() {
       h("p", {}, "In this sample, two clips have the same file name, and the project now uses the wrong one. Sagit fetches the files from Box, finds the swapped shot and looks for the right clip."),
       h("p", { class: "quiet" }, state.left ? "Every check is live and takes about a minute." : "The demo has reached its limit of live checks for today."),
       h("div", { class: "acts" }, start(), state.recorded && h("button", { onclick: act(recorded) }, "See the last completed run")));
-    main.replaceChildren(h("div", { class: "verdict" }, intro));
+    main.replaceChildren(h("div", { class: "verdict" }, intro), h("section", { class: "about" }, h("h2", {}, "What this demo does"), h("ul", {}, [
+      "Each check downloads the sample again from a Box account that holds only these files, and compares their checksums first.",
+      "Kdenlive renders the project, and measured frame comparison decides every match. An AI model may suggest which clips to look at first. In our tests it did no better than a simple rule.",
+      "You decide about the repair. It is saved to a temporary copy that only you can open.",
+      "Small changes inside a shot, such as titles or logos, can go unnoticed. Sagit checks the picture only, in projects with one video track.",
+      "The sample is upscaled phone video, filmed by Sagit's maker."].map(x => h("li", {}, x)))));
     if (state.recorded) api(`checks/${state.recorded.id}`).then(r => {
       if (intro.isConnected) intro.after(h("figure", { class: "sample" }, strips({ ...r, result: "repair", still: true }), h("figcaption", {}, `From the last completed run, ${when(r.repaired.finished)}`)));
     }).catch(() => {});
@@ -207,6 +212,7 @@ function strips(r) {
   const now = r.result === "repaired" ? n => r.repaired.shots.includes(n) ? "repaired" : "project" : () => "project";
   return h("section", { class: "strips", "aria-label": "Shots, approved video above and your project below" },
     h("div", { class: "names", "aria-hidden": "true" }, h("span", {}, "Approved"), h("span", {}, r.result === "repaired" ? "Repaired" : "Your project")),
+    h("p", { class: "rows quiet", "aria-hidden": "true" }, `Top: approved. Bottom: ${r.result === "repaired" ? "repaired" : "your project"}.`),
     h("ol", {}, r.shots.map(s => {
       const fixed = r.result === "repaired" && r.repaired.shots.includes(s.n), look = fixed ? "same" : s.state;
       return h("li", { class: look }, h(r.still ? "div" : "button", r.still ? { class: "still" } : { onclick: () => $("#player").dispatchEvent(new CustomEvent("goto", { detail: s.n })), "aria-label": `Shot ${s.n}: ${fixed ? "Repaired" : words[s.state]}. Go to this shot.` },
