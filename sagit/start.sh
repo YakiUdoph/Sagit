@@ -12,7 +12,7 @@ for c in json.load(sys.stdin)["connections"]:
         print(f"export SAGIT_{name}_URL={url}")')"
 WORKSPACE="${SAGIT_WORKSPACE:-$HOME/workspace}"
 case "$1" in
-  web) exec "$SAGIT_PYTHON" web.py "$WORKSPACE" 8080 ;;
+  web) exec "$SAGIT_PYTHON" web.py "$WORKSPACE" "${SAGIT_PORT:-8080}" ;;
   look) exec "$SAGIT_PYTHON" worker.py "$WORKSPACE" look ;;
   demo)
     . "$HOME/demo.env"      # SAGIT_BOX_FOLDER: the folder with the sample, in the Box account that holds nothing else

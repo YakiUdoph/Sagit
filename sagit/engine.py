@@ -4,7 +4,9 @@ Usage: python engine.py CASE_FOLDER PROJECT.kdenlive APPROVED_VIDEO JOB_FOLDER [
 """
 import hashlib
 import json
+import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -24,6 +26,7 @@ MAX_FOLDERS, MAX_QUICK, MAX_MEGABYTES, QUICK_SECONDS, MAX_CLIPS, MAX_SECONDS = 4
 # The quick look only decides what gets a full render: the best few, and every clip that looks at all close.
 BEST, QUICK_NEAR = 3, 0.5
 VIDEO = (".mp4", ".mov", ".mkv", ".webm")
+EXPORT_WORDS = {"approved", "export", "exported", "final", "render", "rendered"}
 KDENLIVE = os.environ.get("SAGIT_KDENLIVE", "kdenlive")
 MELT = os.environ.get("SAGIT_MELT", "melt")
 PROFILES = os.environ.get("SAGIT_PROFILES", "")
@@ -39,6 +42,24 @@ def sha256(path):
 
 def passes(s):
     return s["ssim"] >= RULES["ssim"] and s["low"] >= RULES["low"] and s["bits"] <= RULES["bits"]
+
+
+def two(x):
+    """Two decimals, rounded down, so a score just below a limit never looks as if it reached it."""
+    return f"{math.floor(x * 100 + 1e-6) / 100:.2f}"
+
+
+def export_hint(path, projects):
+    """A sign in the name that a video is a finished export and not footage. Only a hint: the editor decides."""
+    stem = PurePosixPath(path).stem
+    for word in re.findall(r"[A-Z]?[a-z]+|[A-Z]+", stem):
+        if word.lower() in EXPORT_WORDS:
+            return f'its name contains "{word}"'
+    for project in projects:
+        name = PurePosixPath(project).stem
+        if len(name) > 2 and re.match(re.escape(name) + r"(?![A-Za-z0-9])", stem, re.IGNORECASE):
+            return f"it is named after {PurePosixPath(project).name}"
+    return None
 
 
 def check_video(path):
@@ -101,6 +122,19 @@ def quick_look(path, shot, project):
     return np.frombuffer(r.stdout, np.uint8).reshape(-1, H, W) if len(r.stdout) == 3 * H * W else None
 
 
+def why_no_frames(path, shot, project):
+    """The quick look got no pictures: does this clip end before the shot does, or can't it be read?"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration:format=duration", "-of", "json", str(path)],
+                       capture_output=True, text=True, timeout=120)
+    got = json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    try:
+        seconds = float(got["streams"][0].get("duration") or got["format"]["duration"])
+    except (KeyError, IndexError, ValueError):
+        return "couldn't be read"
+    need = (shot["start"] + shot["length"]) / project.fps
+    return f"too short for this shot (it ends at {seconds:.1f} s, the shot needs it up to {need:.1f} s)" if seconds < need - 0.5 / project.fps else "couldn't be read"
+
+
 class LocalStore:
     """Stands in for Box while testing on the PC: same calls, read-only."""
 
@@ -116,8 +150,9 @@ class LocalStore:
 
 
 class Job:
-    def __init__(self, store, project_name, approved, folder, planner=None, tell=lambda what, **facts: None, approved_path=None):
+    def __init__(self, store, project_name, approved, folder, planner=None, tell=lambda what, **facts: None, approved_path=None, known=None):
         self.approved_path = approved_path       # where the approved video sits in the watched folder, if it is there
+        self.known = known or {}                 # SHA-256 of a video -> "approved" (a registered approved version), "export" or "footage" (the editor said so)
         self.store, self.name, self.folder, self.tell = store, project_name, Path(folder), tell
         self.planner = planner
         self.folder.mkdir(parents=True)
@@ -193,11 +228,11 @@ class Job:
         return self.changed
 
     def candidates(self, want):
-        """Every video in the watched folder as a table row with hints. Labels stand in for real names."""
+        """Every video in the watched folder as a table row with hints, and the possible exports. Labels stand in for real names."""
         # The project's own proxies and the approved video are not source footage, so they are never candidates.
         excluded = {self.approved_path, *(c["proxy"] for c in self.project.clips.values())}
         used = {c["path"] for c in self.project.clips.values()} - {want}
-        wanted, folders, rows, paths = PurePosixPath(want), [""], [], {}
+        wanted, folders, rows, paths, projects = PurePosixPath(want), [""], [], {}, []
         for at, folder in enumerate(folders):               # grows while folders are found
             if at >= MAX_FOLDERS:
                 break
@@ -205,6 +240,8 @@ class Job:
                 rel = PurePosixPath(folder, e["name"])
                 if e["folder"]:
                     folders.append(str(rel))
+                elif e["name"].endswith(".kdenlive"):
+                    projects.append(str(rel))
                 elif e["name"].lower().endswith(VIDEO) and str(rel) not in excluded:
                     label = f"clip-{len(rows) + 1}"
                     paths[label] = str(rel)
@@ -216,7 +253,23 @@ class Job:
         for r in rows:
             date = r.pop("date")
             r["days_from_edit"] = min(abs(date - d) for d in days) if days and date is not None else None
-        return rows, paths, folders
+        # A clip the project itself uses is footage for this project, whatever its name is.
+        hints = {r["clip"]: hint for r in rows if not (r["used_elsewhere"] or r["is_current_clip"]) and (hint := export_hint(paths[r["clip"]], projects))}
+        return rows, paths, folders, hints
+
+    def is_export(self, path, in_use):
+        """Certain, not a guess: the same file as an approved version, or the editor said so."""
+        known = self.known.get(self.sums[path])
+        return known == "export" or known == "approved" and not in_use
+
+    def as_long_as_project(self, path):
+        if len(self.project.shots) < 2:             # an edit of one whole clip is as long as its footage
+            return False
+        try:
+            got = probe(self.folder / "files" / path)
+        except (ProjectError, subprocess.TimeoutExpired):
+            return False
+        return (got["frames"], got["fps"]) == (self.project.length, round(self.project.fps, 3))
 
     def search(self, shot_index):
         """Find a clip for one changed shot: a quick look at every clip, then a full render of the best few.
@@ -224,16 +277,17 @@ class Job:
         shot = self.project.shots[shot_index]
         want, began = self.project.clips[shot["clip"]]["path"], time.time()
         part = self.approved_frames[shot["at"]:shot["at"] + shot["length"]]
-        rows, paths, folders = self.timed("list", self.candidates, want)
-        order, note, suggested = ranked(rows), None, []
+        rows, paths, folders, hints = self.timed("list", self.candidates, want)
+        footage, in_use = [r for r in rows if r["clip"] not in hints], {r["clip"] for r in rows if r["used_elsewhere"]}
+        order, note, suggested = ranked(footage), None, []
         if self.planner and order:
             need = {"start_frame": shot["start"], "length_frames": shot["length"]}
             try:
-                answer = self.timed("planner", self.planner.suggest, need, rows, [*folders, *paths.values(), self.name])
+                answer = self.timed("planner", self.planner.suggest, need, footage, [*folders, *paths.values(), self.name])
                 suggested = [c for c in dict.fromkeys(map(str, answer)) if c in order]
             except PlannerUnavailable as e:
                 note = f"Guided search is unavailable ({e}). Sagit used its own order instead. You can try a guided search again later."
-        order = suggested + [c for c in order if c not in suggested]
+        order = suggested + [c for c in order if c not in suggested] + [c for c in ranked(rows) if c in hints]
 
         size, room, chosen = {r["clip"]: r["megabytes"] for r in rows}, MAX_MEGABYTES, []
         for c in order:
@@ -246,7 +300,12 @@ class Job:
             if time.time() - began > QUICK_SECONDS:
                 return "not checked"
             try:
-                got = quick_look(self.fetch(paths[label]), shot, self.project)
+                file = self.fetch(paths[label])
+                if self.is_export(paths[label], label in in_use):
+                    return "finished export, so it is not offered as footage"
+                got = quick_look(file, shot, self.project)
+                if got is None:
+                    return why_no_frames(file, shot, self.project)
             except FileNotFoundError:
                 return "no longer in the folder"
             except ProjectError as e:
@@ -255,7 +314,7 @@ class Job:
                 return "not a normal video file"
             except subprocess.TimeoutExpired:
                 return "too slow to read"
-            return "too short or unreadable" if got is None else round(float(ssim(frames, got).mean()), 4)
+            return round(float(ssim(frames, got).mean()), 4)
 
         def look_at_all():
             with ThreadPoolExecutor(4) as pool:
@@ -268,7 +327,20 @@ class Job:
         unchecked = [c for c in order if c not in quick and c not in unusable]
 
         # The best few, and every other clip that looks close, so a second copy or a similar take is never overlooked.
-        best = [c for i, (c, v) in enumerate(quick.items()) if i < BEST or v >= QUICK_NEAR]
+        # A possible export is only tested when it looks close. It is never chosen: the editor says what it is.
+        best, places = [], BEST
+        for c, v in quick.items():
+            if v < QUICK_NEAR and not places:
+                break
+            if self.known.get(self.sums[paths[c]]) == "footage":
+                hints.pop(c, None)
+            elif c not in hints and c not in in_use and self.as_long_as_project(paths[c]):
+                hints[c] = "it is exactly as long as your project"
+            if v >= QUICK_NEAR or c not in hints:
+                best.append(c)
+                places -= c not in hints and places > 0
+        exports = {paths[c]: {"why": hints.get(c), "sha256": self.sums[paths[c]], "known": self.known.get(self.sums[paths[c]])}
+                   for c in looks if paths[c] in self.sums and (c in hints or self.is_export(paths[c], c in in_use) or self.known.get(self.sums[paths[c]]) == "footage")}
         tested = {}
         self.tell("testing", shot=shot_index + 1, clips=[paths[c] for c in best[:MAX_CLIPS]], quick={paths[c]: v for c, v in quick.items()})
         for c in best[:MAX_CLIPS]:
@@ -288,7 +360,8 @@ class Job:
         result = {"shot": shot_index + 1, "current": want, "suggested": [paths[c] for c in suggested], "note": note,
                   "quick": {paths[c]: v for c, v in quick.items()}, "tested": {paths[c]: v for c, v in ranking},
                   "unusable": {paths[c]: v for c, v in unusable.items()}, "not_checked": len(unchecked),
-                  "folders_not_opened": max(0, len(folders) - MAX_FOLDERS), "seconds": round(time.time() - began, 1), "match": None}
+                  "folders_not_opened": max(0, len(folders) - MAX_FOLDERS), "seconds": round(time.time() - began, 1), "match": None,
+                  "exports": exports, "ask": []}
         none = "We couldn't find a reliable match. "
         if not ranking or not passes(ranking[0][1]):
             result["why"] = none + "No tested clip reached the match threshold."
@@ -296,11 +369,17 @@ class Job:
             result["why"] = none + "Some clips could not be checked within the limits, so a better one may exist."
         else:
             result["lead"] = lead = round(ranking[0][1]["ssim"] - (ranking[1][1]["ssim"] if len(ranking) > 1 else 0), 4)
-            if lead < RULES["margin"]:
+            close = [c for c, v in ranking if ranking[0][1]["ssim"] - v["ssim"] < RULES["margin"]]
+            result["ask"] = [paths[c] for c in close if c in hints]
+            if result["ask"]:
+                name, more = result["ask"][0], len(close) > 1
+                result["why"] = none + (f"{name} matches too, but it may be a finished export." if more else f"Only {name} matches, and it may be a finished export.") + " Say what it is, then check again."
+            elif lead < RULES["margin"]:
                 result["why"] = none + "Two clips match almost equally well, so Sagit will not choose."
             else:
                 result["match"] = paths[ranking[0][0]]
-                result["why"] = f"Score {ranking[0][1]['ssim']} is above {RULES['ssim']}, and {lead} ahead of the next-best clip."
+                result["why"] = f"Score {two(ranking[0][1]['ssim'])} is above {two(RULES['ssim'])}, and " + (
+                    f"{two(lead)} ahead of the next-best clip." if len(ranking) > 1 else "no other clip came close enough to test.")
         return result
 
     def repair(self, results):

@@ -57,6 +57,23 @@ class Workspace:
         self.write("versions.json", [*rows, row])
         return row
 
+    def known_videos(self):
+        """What Sagit knows for certain about a video, by SHA-256: an approved version of any project, or what the editor said it is."""
+        return {**{v["sha256"]: "approved" for v in self.read("versions.json", [])}, **self.read("exports.json", {})}
+
+    # --- what Sagit saw in the folder, and when
+    def seen(self):
+        """The folder as Sagit last saw it. None if it has not looked at this project yet."""
+        return self.this_job("seen.json")
+
+    def look(self):
+        """The last scheduled look at this project."""
+        return self.this_job("look.json")
+
+    def this_job(self, name):
+        data = self.read(name)
+        return data if data and data.get("job", self.job()) == self.job() else None
+
     # --- checks
     def check_folder(self, check_id):
         if not re.fullmatch(r"\d{8}-\d{6}", check_id or ""):

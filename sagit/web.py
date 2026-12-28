@@ -2,6 +2,7 @@
 
 Usage: python web.py WORKSPACE [PORT]
 """
+import errno
 import json
 import mimetypes
 import os
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -60,6 +62,7 @@ class Handler(BaseHTTPRequestHandler):
     server_version, sys_version, protocol_version = "Sagit", "", "HTTP/1.1"
     timeout = 30
     ws, child, starting, extra = None, None, threading.Lock(), {}
+    plan = (0, None)                 # when Fly.io was last asked about the schedule, and its answer
 
     def log_message(self, form, *args):
         print(now(), self.command, urlsplit(self.path).path, args[1] if len(args) > 1 else "", flush=True)      # no names, no queries
@@ -84,6 +87,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"error": "Not found."}, 404)
         except (BrokenPipeError, ConnectionResetError, TimeoutError):
             self.close_connection = True
+        except OSError as e:
+            if e.errno != errno.ENOSPC:
+                raise
+            self.send_json({"error": "Sagit's disk is full, so this was not saved. Your files were not changed."}, 507)
 
     # --- answers
     def start(self, status, kind, length=None, **more):
@@ -157,7 +164,29 @@ class Handler(BaseHTTPRequestHandler):
                 "version": r["version"]["n"], "swapped": [s["n"] for s in r["shots"] if s["state"] in ("repair", "unresolved")]})
         if status and status["running"] and not busy:
             status = {**status, "running": False, "step": "problem", "problem": "The last job was interrupted. Your files were not changed. Run it again."}
-        return {"settings": ws.read("settings.json"), "versions": ws.versions(), "checks": rows, "status": status, "busy": busy, "look": ws.read("look.json")}
+        return {"settings": ws.read("settings.json"), "versions": ws.versions(), "checks": rows, "status": status, "busy": busy, "watch": self.watch(), "exports": ws.read("exports.json", {})}
+
+    def watch(self):
+        """Watching, from real events only: when Sagit last read the folder's list, what that look found, and when Fly.io will wake it next."""
+        ws, settings = self.ws, self.ws.read("settings.json")
+        on, look, seen = bool(settings and settings.get("watching")), ws.look(), ws.seen()
+        last = max(filter(None, (look and look["at"], seen and seen["at"])), default=None)
+        return {"on": on, "last": last, "look": look, "next": self.next_look() if on else None}
+
+    @staticmethod
+    def next_look():
+        """The next run Fly.io has planned for the hourly look, or None if it has not planned any."""
+        asked, plan = Handler.plan
+        if time.time() - asked > 30:
+            plan = None
+            if shutil.which("sprite-env"):
+                try:
+                    r = subprocess.run(["sprite-env", "automation", "get", "sagit-look"], timeout=20, capture_output=True, text=True)
+                    plan = json.loads(r.stdout)["data"] if r.returncode == 0 else None
+                except (ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+                    pass
+            Handler.plan = time.time(), plan
+        return plan.get("next_run_at") if isinstance(plan, dict) and plan.get("enabled") else None
 
     def browse(self, folder):
         """Names in one Box folder, for choosing. Listing the top level only shows names: Sagit never watches the whole account."""
@@ -212,9 +241,12 @@ class Handler(BaseHTTPRequestHandler):
             ws.write("settings.json", settings)
             if shutil.which("sprite-env"):         # a paused schedule doesn't wake the Sprite at all
                 subprocess.run(["sprite-env", "automation", "resume" if settings["watching"] else "pause", "sagit-look"], timeout=20, capture_output=True)
+            Handler.plan = 0, None
             return self.send_json(self.state())
         if len(parts) == 3 and parts[0] == "checks" and parts[2] in ("approve", "keep"):
             return self.decide(parts[1], parts[2], data.get("shots"))
+        if len(parts) == 3 and parts[0] == "checks" and parts[2] == "export":
+            return self.sort(parts[1], self.text(data, "clip"), data.get("choice"))
         raise FileNotFoundError
 
     @staticmethod
@@ -256,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
             report["approval"] = {"shots": sorted(set(shots)), "at": now()}        # the worker refuses to write anything without this record
             ws.save_report(report)
             return self.job("repair", check_id)
-        kept, seen = ws.read("kept.json", []), ws.read("seen.json", {"files": {}})["files"]
+        kept, seen = ws.read("kept.json", []), (ws.seen() or {"files": {}})["files"]
         for n in set(shots):
             s = states[n]
             if s["state"] not in ("repair", "unresolved"):
@@ -268,6 +300,14 @@ class Handler(BaseHTTPRequestHandler):
             report["result"] = "repair" if "repair" in left else "unresolved" if "unresolved" in left else "clean"
         ws.write("kept.json", kept)
         ws.save_report(report)
+        self.send_json(self.state())
+
+    def sort(self, check_id, clip, choice):
+        """The editor says whether a video is a finished export or footage. Remembered for that exact file and used from the next check on."""
+        rows = [s["search"]["exports"][clip] for s in self.found(self.ws.report(check_id))["shots"] if clip in ((s.get("search") or {}).get("exports") or {})]
+        if not rows or choice not in ("export", "footage"):
+            raise Problem(400, "Choose a clip from this check, and say whether it is an export or footage.")
+        self.ws.write("exports.json", {**self.ws.read("exports.json", {}), rows[0]["sha256"]: choice})
         self.send_json(self.state())
 
     def job(self, *args):

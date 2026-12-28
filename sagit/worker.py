@@ -3,6 +3,7 @@
 Usage: python worker.py WORKSPACE add-version PATH | check | look | repair CHECK_ID | demo
 """
 import datetime
+import errno
 import json
 import os
 import shutil
@@ -20,6 +21,7 @@ from workspace import Workspace, now
 
 LIMIT = 15 * 60             # seconds for one whole job
 KEEP_CHECKS = 30
+FULL = "Sagit's disk is full, so it stopped. Your files were not changed."
 PREVIEW = (800, 480)         # preview height for upright and wide videos
 
 
@@ -101,8 +103,9 @@ def kept_key(version, project, shot):
     return [version, shot["at"], shot["start"], shot["length"], clip["path"]]
 
 
-def check(ws, status, trigger, sample=None):
+def check(ws, status, trigger, sample=None, because=None):
     """Render the project, compare it with the newest approved version and look for the right clip for every swapped shot.
+    because: the changed files that made Sagit start this check itself.
     sample: the fixed list of demo files. If Box holds anything else, the check stops before opening the project."""
     settings, versions = ws.read("settings.json"), ws.versions()
     if not settings or not versions:
@@ -116,20 +119,20 @@ def check(ws, status, trigger, sample=None):
     for old in ws.checks()[KEEP_CHECKS:]:
         shutil.rmtree(ws.check_folder(old), ignore_errors=True)
     engine.MAX_MEGABYTES = min(engine.MAX_MEGABYTES, shutil.disk_usage(ws.folder).free * 0.6 / 1e6)
-    report = {"id": check_id, "job": ws.job(), "trigger": trigger, "started": now(), "project": settings["project"], "folder": settings["folder"]["name"],
+    report = {"id": check_id, "job": ws.job(), "trigger": trigger, "because": because, "started": now(), "project": settings["project"], "folder": settings["folder"]["name"],
               "version": version, "rules": engine.RULES, "shots": [], "result": "problem"}
     status.save(check=check_id)
     job = None
     try:
         store = BoxStore(folder=settings["folder"]["id"], tell=status.tell)
         before = snapshot(store)
-        ws.write("seen.json", {"at": now(), "files": before})
+        ws.write("seen.json", {"job": ws.job(), "at": now(), "files": before})
         if sample and before != {name: f["sha1"] for name, f in sample.items()}:
             raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")
         if settings["project"] not in before:
             raise ProjectError("missing-project", f"{settings['project']} is no longer in your footage folder.")
         planner = Gemini() if settings.get("guide", True) else None
-        job = engine.Job(store, settings["project"], ws.version_file(version), folder / "work", planner, status.tell, version["path"])
+        job = engine.Job(store, settings["project"], ws.version_file(version), folder / "work", planner, status.tell, version["path"], ws.known_videos())
         job.check()
         p, kept = job.project, ws.read("kept.json", [])
         is_kept = [kept_key(version["id"], p, s) + [before.get(p.clips[s["clip"]]["path"])] in kept for s in p.shots]
@@ -155,6 +158,10 @@ def check(ws, status, trigger, sample=None):
         job.save(searches)
     except ProjectError as e:
         report.update(problem=str(e), code=e.code)
+    except OSError as e:
+        if e.errno != errno.ENOSPC:
+            raise
+        report.update(problem=FULL, code="disk")             # its copies of the footage are removed below, which makes room again
     report.update(finished=now(), seconds=round(time.time() - began, 1), parts=job.seconds if job else {})
     if report["result"] not in ("repair",):
         shutil.rmtree(folder / "work", ignore_errors=True)
@@ -205,18 +212,19 @@ def look(ws, status):
     settings = ws.read("settings.json")
     if not settings or not settings.get("watching"):
         return
-    last = {"at": now()}
+    last = {"job": ws.job(), "at": now()}
     try:
-        files, seen = snapshot(BoxStore(folder=settings["folder"]["id"], tell=status.tell)), ws.read("seen.json", {"files": {}})["files"]
-        changed = sorted(f for f in files.keys() | seen.keys() if files.get(f) != seen.get(f))
-        reports = ws.reports()[:1]
-        used = {settings["project"], *(s["clip"] for r in reports for s in r["shots"])}
-        last.update(files=len(files), changed=changed[:20], started_check=bool(used & set(changed)))
+        files, seen = snapshot(BoxStore(folder=settings["folder"]["id"], tell=status.tell)), ws.seen()
+        used = {settings["project"], *(s["clip"] for r in ws.reports()[:1] for s in r["shots"])}
+        before = seen["files"] if seen else {}
+        changed = sorted(f for f in files.keys() | before.keys() if files.get(f) != before.get(f)) if seen else []
+        because = [f for f in changed if f in used]
+        last.update(files=len(files), changed=changed[:20], because=because[:20], started_check=bool(because) or not seen)
         ws.write("look.json", last)
         if last["started_check"]:
-            check(ws, status, "schedule")
+            check(ws, status, "schedule", because=because[:20])
         else:
-            ws.write("seen.json", {"at": last["at"], "files": files})
+            ws.write("seen.json", {"job": last["job"], "at": last["at"], "files": files})
     except ProjectError as e:
         ws.write("look.json", {**last, "problem": str(e)})
 
@@ -275,7 +283,8 @@ def main(folder, kind, *args):
             status.save(running=False, step="problem", problem=str(e))
         except Exception as e:                      # never show internals on the page, but keep them for us
             print(json.dumps({"at": now(), "kind": kind, "error": repr(e)}), file=sys.stderr)
-            status.save(running=False, step="problem", problem="Something went wrong, so Sagit stopped. Your files were not changed.")
+            full = isinstance(e, OSError) and e.errno == errno.ENOSPC
+            status.save(running=False, step="problem", problem=FULL if full else "Something went wrong, so Sagit stopped. Your files were not changed.")
             raise
         finally:
             keep_awake("--release")

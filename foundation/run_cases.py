@@ -56,6 +56,8 @@ def main():
     def record(name, ok, report):
         rows.append((name, ok))
         (results / (name.replace(":", "-") + ".json")).write_text(json.dumps(report, indent=1), encoding="utf-8")
+        if ok:                  # the report stays, the copies of the footage don't
+            shutil.rmtree(results / "jobs" / name.replace(":", "-"), ignore_errors=True)
         print(("PASS " if ok else "FAIL ") + name, "|", report["result"], "|", report.get("seconds"), flush=True)
 
     def job(name):

@@ -106,7 +106,7 @@ def search(files, wrong, others, planner, folder, piece):
         job.project = mock.Mock(shots=[{"at": 0, "start": 5, "length": SHOT, "clip": "0"}], clips=clips, profile="vertical_hd_30",
                                 width=1080, height=1920, fps=30.0)
         job.approved_frames = read_frames(folder / "approved" / f"{piece}.mp4")[5:5 + SHOT]
-        rows, paths, _ = job.candidates(wrong)
+        rows, paths, *_ = job.candidates(wrong)
         return job.search(0), job.seconds, [paths[c] for c in ranked(rows)[:3]]
 
 

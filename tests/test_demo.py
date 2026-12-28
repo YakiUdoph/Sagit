@@ -61,7 +61,7 @@ class Visitor(unittest.TestCase):
         self.idle()
         for path in ("/api/box", "/api/box?folder=0", "/api/box?folder=7"):
             self.assertEqual(self.ask("GET", path, Cookie=cookie)[0], 404)
-        for path in ("/api/setup", "/api/versions", "/api/watch"):
+        for path in ("/api/setup", "/api/versions", "/api/watch", "/api/checks/20261228-100000/export"):
             self.assertEqual(self.post(path, {"folder": "1", "name": "x", "project": "a.kdenlive", "approved": "a.mp4", "path": "a.mp4", "on": True}, cookie)[0], 404)
         self.assertEqual(self.jobs, [[str(self.root / "visitors" / cookie.split("=")[1]), "demo"]])
 

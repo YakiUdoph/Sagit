@@ -151,7 +151,7 @@ class Demo(web.Handler):
 
     def state(self):
         place, last = self.line.place(self.visitor), self.recorded().checks()[:1]
-        state = super().state() if self.ws else {"settings": None, "versions": [], "checks": [], "status": None, "look": None}
+        state = super().state() if self.ws else {"settings": None, "versions": [], "checks": [], "status": None, "watch": {"on": False}, "exports": {}}
         if place:
             state["status"] = {"kind": "check", "running": True, "step": "queued", "facts": {"ahead": place}, "files": [], "tested": []}
         report = self.recorded().report(last[0]) if last else None

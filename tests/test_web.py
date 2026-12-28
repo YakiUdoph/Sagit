@@ -125,6 +125,62 @@ class Page(unittest.TestCase):
         state = json.loads(self.ask("GET", "/api/state")[2])
         self.assertEqual((len(state["versions"]), len(state["checks"])), (1, 2))
 
+    def test_the_editor_says_what_an_export_is(self):
+        report = self.ws.report(ID)
+        report["shots"][2]["search"] = {"exports": {"nb-approved.mp4": {"why": "its name", "sha256": "abc", "known": None}}}
+        self.ws.save_report(report)
+        path = f"/api/checks/{ID}/export"
+        for data in ({"clip": "other.mp4", "choice": "export"}, {"clip": "nb-approved.mp4", "choice": "x"}, {"clip": "nb-approved.mp4"}, {"choice": "export"}):
+            self.assertEqual(self.post(path, {"sha256": "zzz", **data})[0], 400, data)
+        self.assertIsNone(self.ws.read("exports.json"))
+        for choice in ("export", "footage"):
+            self.assertEqual(self.post(path, {"clip": "nb-approved.mp4", "choice": choice})[1]["exports"], {"abc": choice})
+        self.assertEqual(self.ws.known_videos(), {"x": "approved", "abc": "footage"})
+
+    def test_watching_shows_only_real_events(self):
+        def watch():
+            return json.loads(self.ask("GET", "/api/state")[2])["watch"]
+        answer = mock.Mock(returncode=0, stdout='{"data":{"enabled":true,"name":"sagit-look","next_run_at":"2026-12-28T11:17:00Z"}}')
+        with mock.patch.object(web.shutil, "which", return_value="x"), mock.patch.object(web.subprocess, "run", return_value=answer) as asked:
+            self.assertEqual(watch(), {"on": False, "last": None, "look": None, "next": None})
+            asked.assert_not_called()
+            self.ws.write("seen.json", {"job": "5/other.kdenlive", "at": "2026-12-28T10:00:01Z", "files": {}})
+            self.assertIsNone(watch()["last"])                  # another project's look says nothing about this one
+            self.ws.write("seen.json", {"job": "5/a.kdenlive", "at": "2026-12-28T10:00:01Z", "files": {}})
+            self.ws.write("settings.json", {**SETTINGS, "watching": True})
+            web.Handler.plan = 0, None
+            self.assertEqual((watch()["last"], watch()["next"]), ("2026-12-28T10:00:01Z", "2026-12-28T11:17:00Z"))
+            self.assertEqual(asked.call_count, 1)               # Fly.io is not asked again for every request
+            answer.stdout = '{"data":{"enabled":false,"next_run_at":null}}'
+            web.Handler.plan = 0, None
+            self.assertIsNone(watch()["next"])
+
+    def look(self, files):
+        self.ws.write("settings.json", {**SETTINGS, "watching": True})
+        with mock.patch.object(worker, "BoxStore"), mock.patch.object(worker, "snapshot", return_value=files), mock.patch.object(worker, "check") as check:
+            worker.look(self.ws, mock.Mock())
+        return self.ws.look(), check.call_args and check.call_args[1]["because"]
+
+    def test_a_scheduled_look_says_why_it_started_a_check(self):
+        files = {"a.kdenlive": "1", "card/2.mp4": "2", "notes.txt": "3"}
+        look, because = self.look(files)
+        self.assertEqual((look["started_check"], because), (True, []))              # the first look at this project
+        self.ws.write("seen.json", {"job": "5/a.kdenlive", "at": "2026-12-28T10:00:01Z", "files": files})
+        look, because = self.look({**files, "notes.txt": "4"})
+        self.assertEqual((look["started_check"], look["changed"], because), (False, ["notes.txt"], None))
+        look, because = self.look({**files, "card/2.mp4": "5", "new.mp4": "6"})
+        self.assertEqual((look["started_check"], because), (True, ["card/2.mp4"]))
+
+    def test_a_full_disk_is_explained(self):
+        full = OSError(28, "No space left on device")
+        with mock.patch.object(Workspace, "write", side_effect=full):
+            status, body = self.post(f"/api/checks/{ID}/approve", {"shots": [2]})
+        self.assertEqual((status, body["error"][:22]), (507, "Sagit's disk is full, "))
+        self.started.assert_not_called()
+        with mock.patch.object(worker, "BoxStore"), mock.patch.object(worker, "snapshot", side_effect=full), mock.patch.object(worker.time, "time", return_value=0):
+            worker.check(self.ws, mock.Mock(), "asked")
+        self.assertEqual(self.ws.report(self.ws.checks()[0])["code"], "disk")
+
     def test_one_job_at_a_time(self):
         self.assertEqual(self.post("/api/check", {})[0], 202)
         web.Handler.child = mock.Mock(poll=lambda: None)

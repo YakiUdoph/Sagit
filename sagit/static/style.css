@@ -22,6 +22,11 @@ main:focus { outline: none; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding-block: 18px; }
 .mark { display: flex; align-items: center; gap: 10px; font-weight: 680; font-size: 1.1rem; }
 .where { display: flex; flex-direction: column; align-items: flex-end; font-size: 0.875rem; line-height: 1.35; text-align: right; overflow-wrap: anywhere; }
+.watch { width: min(1088px, 100% - 32px); margin-inline: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 20px; background: var(--panel); border-radius: var(--r); padding: 8px 8px 8px 16px; font-size: 0.875rem; line-height: 1.4; }
+.watch[hidden] { display: none; }
+.watch b { font-weight: 640; }
+.watch b::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 9px; border: 2px solid var(--dim); }
+.watch .on b::before { background: var(--good); border-color: var(--good); }
 main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(28px, 4vw, 44px); align-content: start; padding-block: clamp(16px, 4vw, 40px) 64px; }
 main:empty { display: none; }
 .foot { border-top: 1px solid var(--line); padding-block: 18px 28px; color: var(--dim); font-size: 0.875rem; }
@@ -39,32 +44,43 @@ button:disabled { opacity: 0.55; cursor: progress; }
 
 .head h1 span { display: block; }
 .head, .intro, .work { display: grid; gap: 12px; justify-items: start; align-content: start; }
-/* Verdict and strips share a row while the strips fit; a long edit moves them to a full row that scrolls. */
-.verdict { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px 48px; }
-.verdict .head { flex: 1 1 380px; }
-.verdict .strips { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+/* What happened, the strips, then the buttons. On a wide screen the strips sit beside the text while they fit; a long edit gets a full row that scrolls. */
+.verdict { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); grid-template-areas: "head strips" "next strips"; grid-template-rows: auto 1fr; gap: 20px 48px; }
+.verdict > .head { grid-area: head; }
+.verdict > :is(.strips, .sample) { grid-area: strips; }
+.verdict > .next { grid-area: next; display: grid; gap: 14px; align-content: start; justify-items: start; }
+.verdict.long { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "strips" "next"; }
+.head .story { font-size: 1.1rem; overflow-wrap: anywhere; }
 .head p, .intro p { max-width: 64ch; }
 .head .acts:empty { display: none; }
 
-/* Two strips of shots. A swapped shot drops out of line, so the break is visible before any text is read. */
-.strips { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; }
-.strips .rows { display: none; }
-.strips .names { display: grid; grid-template-rows: 1fr 1fr 30px; color: var(--dim); font-size: 0.875rem; align-items: center; }
-.strips ol { list-style: none; display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 30px; }
+/* One row per video, one column per shot. A wrong shot drops out of line in the project's row, so the break is visible before any text is read. */
+.strips { --h: clamp(84px, 9.5vw, 112px); --drop: 12px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; min-width: 0; max-width: 100%; }
+.strips.wide { --h: clamp(52px, 6.4vw, 76px); }
+.long .strips { --h: 72px; }
+.long .strips li.same .tag span { display: none; }
+.strips .names { display: grid; grid-auto-rows: var(--h); gap: 8px; padding-top: 4px; color: var(--dim); font-size: 0.875rem; line-height: 1.25; align-items: center; max-width: 5.5em; }
+.strips .names span:nth-child(n + 3) { transform: translateY(calc(var(--drop) + 4px)); }
+.strips ol { list-style: none; display: flex; gap: 6px; overflow-x: auto; padding: 4px 4px 6px; position: relative; }
 .strips li { flex: 0 0 auto; }
-.sample { flex: 0 1 auto; min-width: 0; max-width: 100%; display: grid; gap: 4px; }
-.sample .strips img { height: clamp(104px, 14vw, 180px); }
+.strips li :is(button, .still) { display: grid; gap: 8px; padding: 0; border: 0; background: none; justify-items: center; border-radius: 6px; }
+.strips li.now button { background: linear-gradient(var(--dim), var(--dim)) bottom / 100% 2px no-repeat; }
+.strips .shot { position: relative; display: block; border-radius: 5px; }
+.strips .shot:nth-child(2) { margin-bottom: calc(var(--drop) + 4px); }
+.strips img { display: block; height: var(--h); width: auto; border-radius: 5px; background: var(--panel); }
+.strips .tag { font-size: 0.8125rem; font-weight: 400; color: var(--dim); padding-bottom: 4px; }
+.strips .tag b { color: var(--text); }
+.strips li.wrong { margin-inline: 5px; }
+.strips .shot.wrong { outline: 3px solid var(--swap); outline-offset: 1px; }
+.strips .shot.wrong:nth-child(2) { transform: translateY(var(--drop)); }
+.strips .shot.fixed { outline: 2px solid var(--good); outline-offset: 1px; }
+.strips .shot.kept { outline: 2px dashed var(--dim); outline-offset: 1px; }
+.strips .shot i { position: absolute; inset: auto 0 0; background: var(--swap); color: #14181b; font-size: 0.75rem; line-height: 1.5; font-weight: 650; font-style: normal; text-align: center; border-radius: 0 0 5px 5px; }
+.strips li.wrong .tag { color: var(--swap); font-weight: 600; }
+.strips li.fixed .tag { color: var(--good); }
+.sample { min-width: 0; max-width: 100%; display: grid; gap: 8px; align-content: start; }
 .about { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 26px; max-width: 76ch; }
 .about ul { padding-left: 1.2em; display: grid; gap: 8px; color: var(--dim); }
-.strips li :is(button, .still) { display: grid; gap: 6px; padding: 0; border: 0; background: none; justify-items: start; border-radius: 6px; }
-.strips li.now button { background: linear-gradient(var(--dim), var(--dim)) bottom / 100% 2px no-repeat; }
-.strips img { display: block; height: clamp(92px, 11vw, 128px); width: auto; border-radius: 5px; background: var(--panel); }
-.strips .tag { font-size: 0.8125rem; font-weight: 400; color: var(--dim); }
-.strips .tag b { color: var(--text); }
-.strips li:is(.repair, .unresolved) { margin-inline: 8px; }
-.strips li:is(.repair, .unresolved) img + img { transform: translateY(16px); outline: 3px solid var(--swap); outline-offset: 2px; }
-.strips li:is(.repair, .unresolved) .tag { transform: translateY(18px); color: var(--swap); font-weight: 600; }
-.strips li.kept img + img { outline: 2px dashed var(--dim); outline-offset: 2px; }
 
 .player { background: var(--panel); border-radius: 14px; padding: clamp(12px, 2vw, 22px); display: grid; gap: 14px; }
 .views { display: flex; justify-content: center; gap: var(--gap); }
@@ -83,8 +99,11 @@ figcaption { color: var(--dim); font-size: 0.875rem; }
 
 .decide { display: grid; gap: 14px; }
 .choice { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px 32px; border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
+.sorting { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.sorting button[aria-pressed="true"] { border-color: var(--text); }
 .choice > div:first-child { display: grid; gap: 4px; flex: 1 1 340px; overflow-wrap: anywhere; }
 
+.proof, .proof article, .proof details { grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .proof { display: grid; gap: 22px; border-top: 1px solid var(--line); padding-top: 26px; }
 .proof .title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 22px; }
 .proof .title h2 { font-size: 1.35rem; margin-right: auto; }
@@ -101,6 +120,8 @@ summary { font-weight: 600; cursor: pointer; padding: 8px 0; }
 th, td { text-align: left; padding: 8px 14px 8px 0; border-bottom: 1px solid var(--line); }
 th { color: var(--dim); font-weight: 500; }
 tr.pick td { color: var(--good); font-weight: 600; }
+.hash { overflow-wrap: anywhere; word-break: break-all; }
+td .hash { display: inline-block; min-width: 33ch; max-width: 66ch; }
 code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.875em; }
 
 .side { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 28px var(--gap); border-top: 1px solid var(--line); padding-top: 26px; }
@@ -137,19 +158,32 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
   .bar { flex-wrap: wrap; }
   .track { order: -1; flex-basis: 100%; }
   .choice .acts, .choice .acts button { width: 100%; }
+  td .hash { min-width: 16ch; }
+  td { padding-right: 10px; }
   dl { grid-template-columns: 1fr; gap: 2px; }
   dd + dt { margin-top: 10px; }
-  .strips { grid-template-columns: minmax(0, 1fr); }
-  .strips .names { display: none; }
-  .strips .rows { display: block; font-size: 0.875rem; }
+  .top { padding-block: 10px; }
+  .watch { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; padding-left: 12px; }
+  .watch p { grid-column: 1; }
+  .watch button { grid-area: 1 / 2 / span 2; padding-inline: 14px; }
+  main { padding-top: 14px; }
+  .head { gap: 6px; }
+  .head p { line-height: 1.45; }
+  .verdict { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "strips" "next"; gap: 14px; }
+  .head .story { font-size: 1rem; line-height: 1.45; }
+  .strips, .long .strips { --h: 78px; column-gap: 8px; }
+  .strips.wide, .long .strips.wide { --h: 52px; }
+  .strips li.same .tag span { display: none; }
+  .strips li.wrong .tag { margin-inline: -22px; }
+  .strips .names { font-size: 0.8125rem; max-width: 4.4em; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .strips li:is(.repair, .unresolved) img + img { animation: drop 0.5s 0.25s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
+  .strips .shot.wrong:nth-child(2) { animation: drop 0.5s 0.25s cubic-bezier(0.2, 0.8, 0.3, 1) backwards; }
   @keyframes drop { from { transform: none; outline-color: transparent; } }
 }
 @media print {
   :root { color-scheme: light; --ground: #fff; --panel: #fff; --text: #111; --dim: #555; --line: #ccc; --good: #1c6b45; --swap: #a85f0c; }
   summary { list-style: none; }
-  .top .where, .player, .decide, .side, .acts, .link, .skip { display: none !important; }
+  .top .where, .watch button, .player, .decide, .side, .acts, .link, .skip { display: none !important; }
   .scroll { overflow: visible; }
 }
