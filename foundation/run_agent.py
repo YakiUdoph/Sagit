@@ -4,7 +4,8 @@ import shutil
 import sys
 from pathlib import Path
 
-import sagit
+import paths  # noqa: F401
+import engine
 from planner import Gemini
 
 root, out = Path(sys.argv[1]), Path(sys.argv[2])
@@ -15,8 +16,8 @@ for case in sys.argv[4:]:
     job = out / "job"
     shutil.rmtree(job, ignore_errors=True)
     p = Gemini(model, thinking)
-    r = sagit.run(sagit.LocalStore(root / "cases" / case), project + ".kdenlive", root / f"approved/{project.split('-')[0]}-approved.mp4",
-                  job, p, approve=False, log=lambda *a: None)
+    r = engine.run(engine.LocalStore(root / "cases" / case), project + ".kdenlive", root / f"approved/{project.split('-')[0]}-approved.mp4",
+                  job, p, approve=False)
     shutil.rmtree(job, ignore_errors=True)
     s = r["searches"][0]
     names = [n for n in ("vid_", "card", "garden", "notebook", ".mp4") if n in " ".join(p.sent).lower()]

@@ -5,7 +5,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-import sagit
+import paths  # noqa: F401
+import engine
 from box import BoxStore
 from planner import Gemini
 
@@ -22,14 +23,14 @@ def snapshot(store, rel=""):
 
 try:
     before = snapshot(BoxStore())
-except sagit.ProjectError as e:
+except engine.ProjectError as e:
     sys.exit(f"{e.code}: {e}")
 with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
     video = Path(tmp) / "approved.mp4"
     BoxStore().fetch(approved, video)
     for approve in (False, True):       # first without approval: nothing may be written
         p, store = None if fixed else Gemini(), BoxStore()
-        r = sagit.run(store, project, video, Path(tmp) / f"job{approve}", p, approve, lambda *a: None, approved)
+        r = engine.run(store, project, video, Path(tmp) / f"job{approve}", p, approve, approved_path=approved)
         written = [f.name for f in (Path(tmp) / f"job{approve}/files").glob("*-repaired*")]
         print(f"{project} | approved by editor: {approve} | {r['result']} | changed {r.get('changed')} | "
               f"{[(s['match'], s['why'], s['note']) for s in r.get('searches', [])]} | requests {p.requests if p else 0} | "

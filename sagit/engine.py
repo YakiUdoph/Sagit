@@ -1,6 +1,6 @@
-"""Foundation test of Sagit's loop: check, search, decide, repair, check again.
+"""Sagit's loop: check, search, decide, repair, check again.
 
-Usage: python sagit.py CASE_FOLDER PROJECT.kdenlive APPROVED_VIDEO JOB_FOLDER [--approve] [--model NAME:THINKING]
+Usage: python engine.py CASE_FOLDER PROJECT.kdenlive APPROVED_VIDEO JOB_FOLDER [--approve] [--model NAME:THINKING]
 """
 import hashlib
 import json
@@ -16,7 +16,7 @@ import numpy as np
 
 from compare import H, W, read_frames, score, ssim
 from planner import Gemini, PlannerUnavailable, ranked
-from project import Project, ProjectError, kdenlive_hash, read_profiles
+from project import Project, ProjectError, read_profiles, safe_path  # noqa: F401
 
 RULES = json.loads((Path(__file__).parent / "thresholds.json").read_text())
 # Limits for one search. Reaching any of them ends without a match, never with a guess.
@@ -39,6 +39,14 @@ def sha256(path):
 
 def passes(s):
     return s["ssim"] >= RULES["ssim"] and s["low"] >= RULES["low"] and s["bits"] <= RULES["bits"]
+
+
+def check_video(path):
+    """Only real MP4, MOV, MKV or WebM files. A text playlist renamed to .mp4 could make FFmpeg open other files or addresses."""
+    with open(path, "rb") as f:
+        head = f.read(12)
+    if head[4:8] not in (b"ftyp", b"moov", b"mdat", b"free", b"wide", b"skip") and head[:4] != b"\x1a\x45\xdf\xa3":
+        raise ProjectError("bad-video", f"{Path(path).name} is not a normal video file, so Sagit did not open it.")
 
 
 def probe(path):
@@ -108,9 +116,9 @@ class LocalStore:
 
 
 class Job:
-    def __init__(self, store, project_name, approved, folder, planner=None, log=print, approved_path=None):
+    def __init__(self, store, project_name, approved, folder, planner=None, tell=lambda what, **facts: None, approved_path=None):
         self.approved_path = approved_path       # where the approved video sits in the watched folder, if it is there
-        self.store, self.name, self.folder, self.log = store, project_name, Path(folder), log
+        self.store, self.name, self.folder, self.tell = store, project_name, Path(folder), tell
         self.planner = planner
         self.folder.mkdir(parents=True)
         self.sums, self.seconds = {}, {}
@@ -122,8 +130,16 @@ class Job:
     def fetch(self, rel):
         target = self.folder / "files" / rel
         if not target.exists():
+            began = time.time()
             self.store.fetch(rel, target)
+            if target.suffix.lower() in VIDEO:
+                try:
+                    check_video(target)
+                except ProjectError:
+                    target.unlink()
+                    raise
             self.sums[rel] = sha256(target)
+            self.tell("fetched", name=rel, size=target.stat().st_size, seconds=round(time.time() - began, 1), sha256=self.sums[rel])
         return target
 
     def timed(self, what, f, *a):
@@ -143,6 +159,7 @@ class Job:
             source.unlink(missing_ok=True)
             project.use_sources()
             project.write(source)
+        self.tell("rendering", name=Path(project_file).name)
         try:
             self.timed("render", render, source, out, project)
         finally:
@@ -152,8 +169,9 @@ class Job:
         b = self.timed("compare", read_frames, out, 0, None, project.fps)
         if len(a) != len(b):
             raise ProjectError("length", f"The project is {len(b)} frames long and the approved video is {len(a)}. "
-                               "Difference found, not repairable: Sagit cannot line them up yet.")
+                               "Found, not repairable: Sagit cannot line them up yet.")
         self.approved_frames = a
+        self.tell("comparing", shots=len(project.shots))
         return [self.timed("compare", score, a[s["at"]:s["at"] + s["length"]], b[s["at"]:s["at"] + s["length"]]) for s in project.shots]
 
     def check(self):
@@ -165,7 +183,7 @@ class Job:
             except FileNotFoundError:
                 missing.append(c["path"])
         if missing:
-            raise ProjectError("missing-media", f"{len(missing)} source file(s) this project uses are missing. Difference found, not repairable.")
+            raise ProjectError("missing-media", f"{len(missing)} source file(s) this project uses are missing. Found, not repairable.")
         files = self.folder / "files"
         self.stale = [self.project.clips[i]["path"] for i in self.project.stale(files)]
         self.outdated_proxies = [self.project.clips[i]["path"] for i in self.project.stale(files) if self.project.clips[i]["proxy"]]
@@ -230,6 +248,10 @@ class Job:
                 got = quick_look(self.fetch(paths[label]), shot, self.project)
             except FileNotFoundError:
                 return "no longer in the folder"
+            except ProjectError as e:
+                if e.code != "bad-video":
+                    raise
+                return "not a normal video file"
             except subprocess.TimeoutExpired:
                 return "too slow to read"
             return "too short or unreadable" if got is None else round(float(ssim(frames, got).mean()), 4)
@@ -238,6 +260,7 @@ class Job:
             with ThreadPoolExecutor(4) as pool:
                 return dict(zip(chosen, pool.map(look, chosen)))
 
+        self.tell("looking", shot=shot_index + 1, clips=len(chosen), suggested=[paths[c] for c in suggested], note=note)
         looks = self.timed("quick checks", look_at_all)
         quick = dict(sorted(((c, v) for c, v in looks.items() if isinstance(v, float)), key=lambda cv: -cv[1]))
         unusable = {c: v for c, v in looks.items() if isinstance(v, str) and v != "not checked"}
@@ -246,6 +269,7 @@ class Job:
         # The best few, and every other clip that looks close, so a second copy or a similar take is never overlooked.
         best = [c for i, (c, v) in enumerate(quick.items()) if i < BEST or v >= QUICK_NEAR]
         tested = {}
+        self.tell("testing", shot=shot_index + 1, clips=[paths[c] for c in best[:MAX_CLIPS]], quick={paths[c]: v for c, v in quick.items()})
         for c in best[:MAX_CLIPS]:
             if time.time() - began > MAX_SECONDS:
                 break
@@ -256,7 +280,7 @@ class Job:
                 unusable[c] = "could not be rendered"
                 continue
             tested[c] = self.timed("compare", score, part, got)
-            self.log(f"    {paths[c]}: quick {quick[c]}, full {tested[c]}")
+            self.tell("tested", name=paths[c], quick=quick[c], **tested[c])
         waiting = [c for c in best if c not in tested and c not in unusable]
 
         ranking = sorted(tested.items(), key=lambda cv: -cv[1]["ssim"])
@@ -279,16 +303,17 @@ class Job:
         return result
 
     def repair(self, results):
-        """After approval: write a separate copy, reopen it, render it and compare it again."""
+        """After approval: write a separate copy, reopen it, render it and compare it again.
+        results: the approved shots only. Any other changed shot stays as it is."""
         files = self.folder / "files"
-        swaps = {}
+        swaps, chosen = {}, {r["shot"] - 1 for r in results}
         for r in results:
             clip = self.project.shots[r["shot"] - 1]["clip"]
             if not r["match"] or swaps.setdefault(clip, r["match"]) != r["match"]:
-                raise ProjectError("not-repairable", "Difference found, not repairable: not every changed shot has one reliable match.")
+                raise ProjectError("not-repairable", "Found, not repairable: this shot does not have one reliable match.")
         for i, s in enumerate(self.project.shots):
-            if s["clip"] in swaps and i not in self.changed:
-                raise ProjectError("not-repairable", "Difference found, not repairable: the same clip is also used in a shot that is correct.")
+            if s["clip"] in swaps and i not in chosen:
+                raise ProjectError("not-repairable", "Found, not repairable: the same clip is also used in another shot, which would change too.")
         fixed = Project(files / self.name, read_profiles_all())
         for clip, path in swaps.items():
             fixed.relink(clip, path, files)
@@ -296,12 +321,30 @@ class Job:
         fixed.write(target)
         try:
             scores = self.compare(target, Project(target, read_profiles_all()))
-            if not all(passes(s) for s in scores):
+            if any(not passes(new) and (i in chosen or passes(old) or new != old) for i, (new, old) in enumerate(zip(scores, self.scores))):
                 raise ProjectError("recheck-failed", "The repaired copy still differs from the approved video, so Sagit discarded it.")
         except ProjectError:
             target.unlink()
             raise
         return target, scores
+
+    def save(self, searches):
+        """Everything a repair needs later, in another process."""
+        state = {"name": self.name, "approved_path": self.approved_path, "scores": self.scores, "changed": self.changed, "sums": self.sums, "searches": searches}
+        (self.folder / "job.json").write_text(json.dumps(state), encoding="utf-8")
+
+    @classmethod
+    def load(cls, folder, tell=lambda what, **facts: None):
+        """Pick a finished check up again. Refuses if any of its files changed in the meantime."""
+        self = cls.__new__(cls)
+        self.folder, self.tell, self.store, self.planner, self.seconds = Path(folder), tell, None, None, {}
+        state = json.loads((self.folder / "job.json").read_text(encoding="utf-8"))
+        self.name, self.approved_path, self.scores, self.changed, self.sums = (state[k] for k in ("name", "approved_path", "scores", "changed", "sums"))
+        self.approved = self.folder / "approved.mp4"
+        if not self.originals_unchanged():
+            raise ProjectError("changed", "The files of this check have changed, so it can't be repaired. Run a new check.")
+        self.project = Project(self.folder / "files" / self.name, read_profiles_all())
+        return self, state["searches"]
 
     def originals_unchanged(self):
         now = {r: sha256(self.approved if r.startswith("(") else self.folder / "files" / r) for r in self.sums}
@@ -315,11 +358,11 @@ def read_profiles_all():
     return out
 
 
-def run(store, project, approved, folder, planner=None, approve=False, log=print, approved_path=None):
+def run(store, project, approved, folder, planner=None, approve=False, tell=lambda what, **facts: None, approved_path=None):
     report = {"project": project, "rules": RULES}
     job = None
     try:
-        job = Job(store, project, approved, folder, planner, log, approved_path)
+        job = Job(store, project, approved, folder, planner, tell, approved_path)
         job.check()
         report.update(shots=job.scores, changed=[i + 1 for i in job.changed], source_changed_since_saved=job.stale,
                       outdated_proxies=job.outdated_proxies)

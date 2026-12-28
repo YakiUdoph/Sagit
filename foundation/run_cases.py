@@ -7,7 +7,8 @@ import shutil
 import sys
 from pathlib import Path
 
-import sagit
+import paths  # noqa: F401
+import engine
 
 NONE, REPAIRED = "No swapped shots found.", "Repaired copy saved and checked again."
 OPEN = "Difference found. We couldn't find a reliable match."
@@ -65,8 +66,8 @@ def main():
     for name, (project, approved, changed, result, match) in EXPECT.items():
         if only and name not in only:
             continue
-        store = sagit.LocalStore(root / "cases" / name.split(":")[0])
-        r = sagit.run(store, project + ".kdenlive", root / f"approved/{approved}.mp4", job(name), approve=True)
+        store = engine.LocalStore(root / "cases" / name.split(":")[0])
+        r = engine.run(store, project + ".kdenlive", root / f"approved/{approved}.mp4", job(name), approve=True)
         found = [s["match"] for s in r.get("searches", [])]
         ok = (r.get("changed") == changed and r["result"] == result and found == ([match] if changed else [])
               and r["originals_unchanged"])
@@ -81,7 +82,7 @@ def main():
             shutil.copytree(root / "cases/unchanged/card1", folder / "card1", copy_function=__import__("os").link)
             (folder / "garden.kdenlive").write_text(edit(good), "utf-8")
             assert edit(good) != good, name
-            r = sagit.run(sagit.LocalStore(folder), "garden.kdenlive", root / "approved/garden-approved.mp4", job("damage-" + name))
+            r = engine.run(engine.LocalStore(folder), "garden.kdenlive", root / "approved/garden-approved.mp4", job("damage-" + name))
             record("damage-" + name, r.get("code") == code and "shots" not in r, r)
     print(f"\n{sum(ok for _, ok in rows)} of {len(rows)} as expected")
     sys.exit(not all(ok for _, ok in rows))

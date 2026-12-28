@@ -1,7 +1,8 @@
-"""Fast checks that need no video, Sprite, Box or AI account. Run: python test_units.py"""
+"""Fast checks that need no video, Sprite, Box or AI account. Run: python tests/test_engine.py"""
 import hashlib
 import json
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -12,10 +13,11 @@ from unittest import mock
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sagit"))
 import box
 import compare
+import engine
 import planner
-import sagit
 from project import ProjectError, safe_path
 
 DATA = bytes(range(256)) * 700
@@ -26,6 +28,8 @@ NEED = {"start_frame": 0, "length_frames": 10}
 
 
 class FakeBox(BaseHTTPRequestHandler):
+    fail = 0
+
     def log_message(self, *a):
         pass
 
@@ -33,6 +37,9 @@ class FakeBox(BaseHTTPRequestHandler):
         part = self.path.split("?")[0].split("/")
         if part[1] != "2.0" or part[3] == "403":
             return self.send_error(403)
+        if FakeBox.fail:
+            FakeBox.fail -= 1
+            return self.send_error(500)
         if part[2] == "folders":
             rows = [{"type": t, "id": i, "name": n, "size": len(d), "sha1": hashlib.sha1(d).hexdigest() if n != "bad.mp4" else "0" * 40}
                     for t, i, n, d in TREE[part[3]]]
@@ -71,6 +78,15 @@ class Box(unittest.TestCase):
             box.BoxStore(self.url, "5").fetch("card1/bad.mp4", self.tmp / "v")
         self.assertEqual(list(self.tmp.iterdir()), [])
 
+    def test_brief_failures_are_retried(self):
+        with mock.patch.object(box, "RETRY", (0, 0, 0)):
+            FakeBox.fail = 3
+            self.assertEqual(len(box.BoxStore(self.url, "5").list()), 2)
+            FakeBox.fail = 4
+            with self.assertRaisesRegex(ProjectError, "Try again in a few minutes"):
+                box.BoxStore(self.url, "5").list()
+        self.assertEqual(FakeBox.fail, 0)
+
     def test_missing_file(self):
         with self.assertRaises(FileNotFoundError):
             box.BoxStore(self.url, "5").fetch("card1/none.mp4", self.tmp / "v")
@@ -107,9 +123,9 @@ class Search(unittest.TestCase):
         for f in looks:
             (tmp / "src" / f).parent.mkdir(parents=True, exist_ok=True)
             (tmp / "src" / f).write_text(f)
-        job = sagit.Job.__new__(sagit.Job)
-        job.store, job.name, job.folder, job.planner = sagit.LocalStore(tmp / "src"), "secret.kdenlive", tmp / "job", plan
-        job.log, job.sums, job.seconds, job.scores = (lambda *a: None), {}, {}, [{"ssim": 0.1}]
+        job = engine.Job.__new__(engine.Job)
+        job.store, job.name, job.folder, job.planner = engine.LocalStore(tmp / "src"), "secret.kdenlive", tmp / "job", plan
+        job.tell, job.sums, job.seconds, job.scores = (lambda what, **facts: None), {}, {}, [{"ssim": 0.1}]
         job.project = mock.Mock(shots=[{"at": 0, "start": 0, "length": 10, "clip": "1"}], clips={"1": {"path": "card2/ACME.mp4", "proxy": "proxy/p.mkv"}})
         job.approved_path = "approved.mp4"
         job.approved_frames = pictures[1]
@@ -122,8 +138,8 @@ class Search(unittest.TestCase):
                     self.rendered.append(name)
                 return pictures[table[name]] if table[name] is not None else None
             return f
-        with mock.patch.object(sagit, "quick_look", lambda *a: None if (v := show({**looks, **(quick or {})})(*a)) is None else v[:3]), \
-                mock.patch.object(sagit, "render_clip", show(looks)):
+        with mock.patch.object(engine, "check_video", lambda p: None), mock.patch.object(engine, "quick_look", lambda *a: None if (v := show({**looks, **(quick or {})})(*a)) is None else v[:3]), \
+                mock.patch.object(engine, "render_clip", show(looks)):
             return job.search(0)
 
     LOOKS = {"card1/ACME.mp4": 1, "card1/other.mp4": 3, "card2/ACME.mp4": 2}
@@ -134,7 +150,7 @@ class Search(unittest.TestCase):
 
     def test_the_right_clip_is_found_last_among_many(self):
         r = self.search(None, {**{f"a/{i:03}.mp4": 3 + i % 6 for i in range(150)}, "card2/ACME.mp4": 2, "z/9.mp4": 1})
-        self.assertEqual((r["match"], len(self.rendered), len(r["quick"])), ("z/9.mp4", sagit.BEST, 151))
+        self.assertEqual((r["match"], len(self.rendered), len(r["quick"])), ("z/9.mp4", engine.BEST, 151))
 
     def test_answer_cannot_decide(self):
         for answer in (["clip-2"], ["match", "../../etc/passwd", 7, None, {"match": "clip-2"}], ["clip-3"]):
@@ -159,7 +175,7 @@ class Search(unittest.TestCase):
 
     def test_limits_never_end_in_a_guess(self):
         for limit, value in (("MAX_QUICK", 1), ("QUICK_SECONDS", -1), ("MAX_SECONDS", -1), ("MAX_FOLDERS", 2)):
-            with mock.patch.object(sagit, limit, value):
+            with mock.patch.object(engine, limit, value):
                 self.assertIsNone(self.search(None, self.LOOKS)["match"], limit)
 
     def test_short_and_unreadable_clips_are_reported(self):
@@ -205,10 +221,21 @@ class Frames(unittest.TestCase):
         self.assertEqual((len(every), len(part)), (120, 50))
         self.assertTrue((part == every[40:90]).all())
         shape = mock.Mock(width=270, height=480, fps=30.0)
-        got = sagit.quick_look(v, {"start": 40, "length": 50}, shape)
+        got = engine.quick_look(v, {"start": 40, "length": 50}, shape)
         self.assertTrue((abs(got.astype(int) - every[[40, 65, 89]]) <= 2).all())
-        self.assertIsNotNone(sagit.quick_look(v, {"start": 0, "length": 120}, shape))
-        self.assertIsNone(sagit.quick_look(v, {"start": 40, "length": 81}, shape))
+        self.assertIsNotNone(engine.quick_look(v, {"start": 0, "length": 120}, shape))
+        self.assertIsNone(engine.quick_look(v, {"start": 40, "length": 81}, shape))
+
+
+class Videos(unittest.TestCase):
+    def test_a_playlist_named_mp4_is_refused(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (tmp / "a.mp4").write_text("#EXTM3U\nhttp://sprite.internal/v1/gateway\n")
+        with self.assertRaises(ProjectError):
+            engine.check_video(tmp / "a.mp4")
+        for good in (b"\0\0\0\x20ftypisom", b"\x1a\x45\xdf\xa3" + b"\0" * 9):
+            (tmp / "a.mp4").write_bytes(good)
+            engine.check_video(tmp / "a.mp4")
 
 
 class Paths(unittest.TestCase):

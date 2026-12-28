@@ -3,6 +3,7 @@ import datetime
 import json
 from pathlib import Path
 
+import paths  # noqa: F401
 from box import BoxStore
 from project import ProjectError
 

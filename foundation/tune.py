@@ -6,6 +6,7 @@ import json
 import sys
 from pathlib import Path
 
+import paths  # noqa: F401
 from compare import read_frames, score
 
 root = Path(sys.argv[1])

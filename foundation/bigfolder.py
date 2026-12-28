@@ -18,7 +18,8 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-import sagit
+import paths  # noqa: F401
+import engine
 from compare import read_frames
 from planner import Gemini, ranked
 
@@ -35,7 +36,7 @@ def pieces(a, b, folder, offset):
     """Cut the pieces: source/ holds full-size copies, approved/ holds the small, compressed "approved video" of each."""
     found = {}
     for f in [*sorted(Path(a).glob("A?.mp4")), *sorted(Path(b).glob("B?.mp4"))]:
-        for i in range(int(offset), sagit.probe(f)["frames"] - PIECE + 1, PIECE):
+        for i in range(int(offset), engine.probe(f)["frames"] - PIECE + 1, PIECE):
             found[f"{f.stem}-{i // PIECE}"] = (f, i)
     for name in random.Random(0).sample(sorted(found), 40):
         f, i = found[name]
@@ -98,9 +99,9 @@ class Store:
 
 def search(files, wrong, others, planner, folder, piece):
     with tempfile.TemporaryDirectory(dir=Path.home()) as tmp:
-        job = sagit.Job.__new__(sagit.Job)
+        job = engine.Job.__new__(engine.Job)
         job.store, job.name, job.folder, job.planner, job.approved_path = Store(files, folder), "garden-final.kdenlive", Path(tmp), planner, None
-        job.log, job.sums, job.seconds = (lambda *a: None), {}, {}
+        job.tell, job.sums, job.seconds = (lambda what, **facts: None), {}, {}
         clips = {str(i): {"path": p, "proxy": None} for i, p in enumerate([wrong, *others])}
         job.project = mock.Mock(shots=[{"at": 0, "start": 5, "length": SHOT, "clip": "0"}], clips=clips, profile="vertical_hd_30",
                                 width=1080, height=1920, fps=30.0)
@@ -110,7 +111,8 @@ def search(files, wrong, others, planner, folder, piece):
 
 
 def run(folder, out, *seeds):
-    folder, rows = Path(folder), []
+    folder, rows = Path(folder), json.loads(Path(out).read_text()) if Path(out).exists() else []      # carry on after an interruption
+    done = {(x["story"], x["seed"], x["kind"]) for x in rows}
     names = sorted(p.stem for p in (folder / "source").glob("*.mp4"))
     assert len(names) == 40
     for story in STORIES:
@@ -118,6 +120,8 @@ def run(folder, out, *seeds):
             files, wrong, right, others = scenario(story, seed, names)
             piece = files[right]["piece"]
             for kind in ("ranking", "model", "right clip removed"):
+                if (story, seed, kind) in done:
+                    continue
                 planner = Gemini() if kind == "model" else None
                 here = {k: v for k, v in files.items() if kind != "right clip removed" or k != right}
                 r, seconds, first = search(here, wrong, others, planner, folder, piece)
