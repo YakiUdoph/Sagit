@@ -28,11 +28,11 @@ class Page(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.ws = web.Handler.ws = Workspace(self.folder)
         self.ws.write("settings.json", SETTINGS)
-        self.ws.write("versions.json", [{"n": 1, "path": "ok.mp4", "sha256": "x", "added": "2026-12-28T09:00:00Z"}])
+        self.ws.write("versions.json", [{"id": 1, "n": 1, "job": "5/a.kdenlive", "path": "ok.mp4", "sha256": "x", "added": "2026-12-28T09:00:00Z"}])
         for i, states in ((OLD, ["repair"]), (ID, ["same", "repair", "unresolved"])):
             (self.ws.check_folder(i) / "media").mkdir(parents=True)
-            self.ws.save_report({"id": i, "started": "2026-12-28T10:00:00Z", "trigger": "asked", "result": "repair", "project": "a.kdenlive",
-                                 "version": {"n": 1}, "shots": [shot(n + 1, s) for n, s in enumerate(states)]})
+            self.ws.save_report({"id": i, "job": "5/a.kdenlive", "started": "2026-12-28T10:00:00Z", "trigger": "asked", "result": "repair", "project": "a.kdenlive",
+                                 "version": {"id": 1, "n": 1}, "shots": [shot(n + 1, s) for n, s in enumerate(states)]})
         (self.ws.check_folder(ID) / "media/project.mp4").write_bytes(bytes(range(100)))
         self.started = self.enterContext(mock.patch.object(web.subprocess, "Popen", return_value=mock.Mock(poll=lambda: 0)))
         web.Handler.child = None
@@ -114,6 +114,16 @@ class Page(unittest.TestCase):
         self.assertEqual(self.post(f"/api/checks/{ID}/keep", {"shots": [3]})[0], 200)
         self.assertEqual(self.ws.report(ID)["result"], "clean")
         self.assertEqual([k[4] for k in self.ws.read("kept.json")], ["card/2.mp4", "card/3.mp4"])
+
+    def test_another_project_starts_with_its_own_versions_and_checks(self):
+        state = json.loads(self.ask("GET", "/api/state")[2])
+        self.assertEqual((len(state["versions"]), len(state["checks"])), (1, 2))
+        self.assertEqual(self.post("/api/setup", {"folder": "5", "name": "Test", "project": "b.kdenlive", "approved": "b.mp4"})[0], 202)
+        state = json.loads(self.ask("GET", "/api/state")[2])
+        self.assertEqual((state["versions"], state["checks"]), ([], []))
+        self.assertEqual(self.post("/api/setup", {"folder": "5", "name": "Test", "project": "a.kdenlive", "approved": "ok.mp4"})[0], 200)      # going back
+        state = json.loads(self.ask("GET", "/api/state")[2])
+        self.assertEqual((len(state["versions"]), len(state["checks"])), (1, 2))
 
     def test_one_job_at_a_time(self):
         self.assertEqual(self.post("/api/check", {})[0], 202)

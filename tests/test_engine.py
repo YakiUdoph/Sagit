@@ -195,7 +195,7 @@ class Search(unittest.TestCase):
     def test_request_limits(self):
         usage = Path(self.enterContext(tempfile.TemporaryDirectory())) / "usage.json"
         g, now = planner.Gemini(base="http://127.0.0.1:9", usage_file=usage, per_day=20), time.time()
-        for past, words in (([], "no usable answer"), ([now] * g.PER_MINUTE, "minute"), ([now - 3600] * 20, "today"), ([now - 90000] * 20, "no usable answer")):
+        for past, words in (([], "no usable answer"), ([now] * g.per_minute, "minute"), ([now - 3600] * 20, "today"), ([now - 90000] * 20, "no usable answer")):
             usage.write_text(json.dumps(past))
             with self.assertRaisesRegex(planner.PlannerUnavailable, words):
                 g.suggest(NEED, [], [])

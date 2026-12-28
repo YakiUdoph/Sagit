@@ -38,10 +38,28 @@ class Problem(Exception):
         self.status = status
 
 
+class Server(ThreadingHTTPServer):
+    """One thread per connection, up to a limit."""
+    daemon_threads, request_queue_size = True, 64
+    slots = threading.BoundedSemaphore(96)
+
+    def process_request(self, request, address):
+        if self.slots.acquire(blocking=False):
+            super().process_request(request, address)
+        else:
+            self.shutdown_request(request)
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version, sys_version, protocol_version = "Sagit", "", "HTTP/1.1"
-    timeout = 60
-    ws, child, starting = None, None, threading.Lock()
+    timeout = 30
+    ws, child, starting, extra = None, None, threading.Lock(), {}
 
     def log_message(self, form, *args):
         print(now(), self.command, urlsplit(self.path).path, args[1] if len(args) > 1 else "", flush=True)      # no names, no queries
@@ -70,7 +88,7 @@ class Handler(BaseHTTPRequestHandler):
     # --- answers
     def start(self, status, kind, length=None, **more):
         self.send_response(status)
-        for k, v in {**HEADERS, "Content-Type": kind, "Cache-Control": "no-store", **{k.replace("_", "-"): v for k, v in more.items()}}.items():
+        for k, v in {**HEADERS, **self.extra, "Content-Type": kind, "Cache-Control": "no-store", **{k.replace("_", "-"): v for k, v in more.items()}}.items():
             self.send_header(k, v)
         if length is None:
             self.send_header("Connection", "close")
@@ -137,8 +155,7 @@ class Handler(BaseHTTPRequestHandler):
     def state(self):
         ws = self.ws
         busy, status, rows = self.busy(), ws.read("status.json"), []
-        for i in ws.checks()[:12]:
-            r = ws.report(i)
+        for r in ws.reports()[:12]:
             rows.append({k: r.get(k) for k in ("id", "started", "trigger", "result", "problem", "project")} | {
                 "version": r["version"]["n"], "swapped": [s["n"] for s in r["shots"] if s["state"] in ("repair", "unresolved")]})
         if status and status["running"] and not busy:
@@ -169,7 +186,8 @@ class Handler(BaseHTTPRequestHandler):
                 z.write(files / name, name)
 
     # --- actions
-    def post(self, url):
+    def body(self):
+        """The small JSON body of a request that came from Sagit's own page."""
         if self.headers.get("X-Sagit") != "1" or self.headers.get("Sec-Fetch-Site", "same-origin") != "same-origin":
             raise Problem(403, "This request did not come from Sagit's own page.")
         length = self.headers.get("Content-Length", "0")
@@ -180,6 +198,10 @@ class Handler(BaseHTTPRequestHandler):
             assert isinstance(data, dict)
         except (ValueError, AssertionError):
             raise Problem(400, "Sagit could not read that request.") from None
+        return data
+
+    def post(self, url):
+        data = self.body()
         ws, parts = self.ws, url.path.strip("/").split("/")[1:]
         if parts == ["setup"]:
             return self.choose(data)
@@ -214,6 +236,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.busy():
             raise Problem(409, "Sagit is working. Wait until it has finished.")
         self.ws.write("settings.json", {"folder": {"id": folder, "name": name}, "project": engine.safe_path(project, None), "watching": False})
+        if [v["path"] for v in self.ws.versions()[-1:]] == [approved]:          # back to a project Sagit already knows
+            return self.send_json({"started": False})
         self.job("add-version", engine.safe_path(approved, None))
 
     def decide(self, check_id, choice, shots):
@@ -226,9 +250,12 @@ class Handler(BaseHTTPRequestHandler):
             raise Problem(400, "Choose a shot first.")
         if self.busy():
             raise Problem(409, "Sagit is working. Wait until it has finished.")
+        if choice == "approve" and report.get("tries", 0) >= 3:
+            raise Problem(409, "This repair has already been tried three times. Run a new check.")
         if choice == "approve":
             if report["result"] != "repair" or any(states[n]["state"] != "repair" for n in shots):
                 raise Problem(409, "This shot can't be repaired.")
+            report["tries"] = report.get("tries", 0) + 1
             report["approval"] = {"shots": sorted(set(shots)), "at": now()}        # the worker refuses to write anything without this record
             ws.save_report(report)
             return self.job("repair", check_id)
@@ -238,7 +265,7 @@ class Handler(BaseHTTPRequestHandler):
             if s["state"] not in ("repair", "unresolved"):
                 raise Problem(409, "This shot has no difference to keep.")
             s["state"] = "kept"
-            kept.append([report["version"]["n"], s["at"], s["start"], s["length"], s["clip"], seen.get(s["clip"])])
+            kept.append([report["version"]["id"], s["at"], s["start"], s["length"], s["clip"], seen.get(s["clip"])])
         left = {s["state"] for s in report["shots"]}
         if report["result"] in ("repair", "unresolved"):
             report["result"] = "repair" if "repair" in left else "unresolved" if "unresolved" in left else "clean"
@@ -260,9 +287,7 @@ class Handler(BaseHTTPRequestHandler):
 def main():
     os.umask(0o077)
     Handler.ws = Workspace(sys.argv[1])
-    ThreadingHTTPServer.request_queue_size = 64
-    server = ThreadingHTTPServer(("0.0.0.0" if os.environ.get("SAGIT_LISTEN_ALL") else "127.0.0.1", int(sys.argv[2]) if len(sys.argv) > 2 else 8080), Handler)
-    server.daemon_threads = True
+    server = Server(("127.0.0.1", int(sys.argv[2]) if len(sys.argv) > 2 else 8080), Handler)
     print("Sagit is ready on port", server.server_port, flush=True)
     server.serve_forever()
 

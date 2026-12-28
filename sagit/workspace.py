@@ -36,22 +36,26 @@ class Workspace:
         temp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         os.replace(temp, target)
 
+    def job(self):
+        """Which project is being watched. Approved versions and checks belong to one project."""
+        s = self.read("settings.json")
+        return s and f"{s['folder']['id']}/{s['project']}"
+
     # --- approved versions: added, never changed
     def versions(self):
-        return self.read("versions.json", [])
+        return [v for v in self.read("versions.json", []) if v["job"] == self.job()]
 
-    def version_file(self, n):
-        return self.folder / "versions" / f"{int(n)}.mp4"
+    def version_file(self, version):
+        return self.folder / "versions" / f"{int(version['id'])}.mp4"
 
     def add_version(self, source, path, sha256):
-        rows = self.versions()
-        n = len(rows) + 1
-        if self.version_file(n).exists():
-            raise FileExistsError(n)
-        shutil.move(source, self.version_file(n))
-        rows.append({"n": n, "path": path, "sha256": sha256, "added": now()})
-        self.write("versions.json", rows)
-        return rows[-1]
+        rows = self.read("versions.json", [])
+        row = {"id": len(rows) + 1, "n": len(self.versions()) + 1, "job": self.job(), "path": path, "sha256": sha256, "added": now()}
+        if self.version_file(row).exists():
+            raise FileExistsError(row["id"])
+        shutil.move(source, self.version_file(row))
+        self.write("versions.json", [*rows, row])
+        return row
 
     # --- checks
     def check_folder(self, check_id):
@@ -67,6 +71,11 @@ class Workspace:
 
     def checks(self):
         return sorted((p.name for p in (self.folder / "checks").iterdir() if (p / "report.json").exists()), reverse=True)
+
+    def reports(self):
+        """Checks of this project, newest first."""
+        job = self.job()
+        return [r for r in map(self.report, self.checks()) if r["job"] == job]
 
     # --- one job at a time
     @contextlib.contextmanager

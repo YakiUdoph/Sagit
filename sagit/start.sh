@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run Sagit's private page or one scheduled look.   Usage: start.sh web | look
+# Run Sagit's private page, one scheduled look, or the public demo.   Usage: start.sh web | look | demo
 set -eu
 cd "$(dirname "$0")"
 . /opt/sagit/env.sh
@@ -14,4 +14,8 @@ WORKSPACE="${SAGIT_WORKSPACE:-$HOME/workspace}"
 case "$1" in
   web) exec "$SAGIT_PYTHON" web.py "$WORKSPACE" 8080 ;;
   look) exec "$SAGIT_PYTHON" worker.py "$WORKSPACE" look ;;
+  demo)
+    . "$HOME/demo.env"      # SAGIT_BOX_FOLDER: the folder with the sample, in the Box account that holds nothing else
+    export SAGIT_BOX_FOLDER SAGIT_SAMPLE="$PWD/../demo/files.json" SAGIT_MODEL_PER_DAY=150 SAGIT_MODEL_PER_MINUTE=6
+    exec "$SAGIT_PYTHON" demo.py "$HOME/demo" 8080 ;;
 esac

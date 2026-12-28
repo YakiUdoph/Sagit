@@ -1,6 +1,6 @@
 """One job in its own process, so a stuck or hostile file can never take the web page down.
 
-Usage: python worker.py WORKSPACE add-version PATH | check | look | repair CHECK_ID
+Usage: python worker.py WORKSPACE add-version PATH | check | look | repair CHECK_ID | demo
 """
 import datetime
 import json
@@ -101,8 +101,9 @@ def kept_key(version, project, shot):
     return [version, shot["at"], shot["start"], shot["length"], clip["path"]]
 
 
-def check(ws, status, trigger):
-    """Render the project, compare it with the newest approved version and look for the right clip for every swapped shot."""
+def check(ws, status, trigger, sample=None):
+    """Render the project, compare it with the newest approved version and look for the right clip for every swapped shot.
+    sample: the fixed list of demo files. If Box holds anything else, the check stops before opening the project."""
     settings, versions = ws.read("settings.json"), ws.versions()
     if not settings or not versions:
         raise ProjectError("setup", "Choose a footage folder, a project and an approved video first.")
@@ -115,7 +116,7 @@ def check(ws, status, trigger):
     for old in ws.checks()[KEEP_CHECKS:]:
         shutil.rmtree(ws.check_folder(old), ignore_errors=True)
     engine.MAX_MEGABYTES = min(engine.MAX_MEGABYTES, shutil.disk_usage(ws.folder).free * 0.6 / 1e6)
-    report = {"id": check_id, "trigger": trigger, "started": now(), "project": settings["project"], "folder": settings["folder"]["name"],
+    report = {"id": check_id, "job": ws.job(), "trigger": trigger, "started": now(), "project": settings["project"], "folder": settings["folder"]["name"],
               "version": version, "rules": engine.RULES, "shots": [], "result": "problem"}
     status.save(check=check_id)
     job = None
@@ -123,13 +124,15 @@ def check(ws, status, trigger):
         store = BoxStore(folder=settings["folder"]["id"], tell=status.tell)
         before = snapshot(store)
         ws.write("seen.json", {"at": now(), "files": before})
+        if sample and before != {name: f["sha1"] for name, f in sample.items()}:
+            raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")
         if settings["project"] not in before:
             raise ProjectError("missing-project", f"{settings['project']} is no longer in your footage folder.")
         planner = Gemini() if settings.get("guide", True) else None
-        job = engine.Job(store, settings["project"], ws.version_file(version["n"]), folder / "work", planner, status.tell, version["path"])
+        job = engine.Job(store, settings["project"], ws.version_file(version), folder / "work", planner, status.tell, version["path"])
         job.check()
         p, kept = job.project, ws.read("kept.json", [])
-        is_kept = [kept_key(version["n"], p, s) + [before.get(p.clips[s["clip"]]["path"])] in kept for s in p.shots]
+        is_kept = [kept_key(version["id"], p, s) + [before.get(p.clips[s["clip"]]["path"])] in kept for s in p.shots]
         report.update(fps=p.fps, width=p.width, height=p.height, frames=p.length, stale=job.stale, outdated_proxies=job.outdated_proxies)
         searches = [job.search(i) for i in job.changed if not is_kept[i]]
         found = {s["shot"]: s for s in searches}
@@ -141,6 +144,8 @@ def check(ws, status, trigger):
         previews(job, folder / "media", searches)
         after = snapshot(BoxStore(folder=settings["folder"]["id"], tell=status.tell))
         used = [f for f in job.sums if not f.startswith("(")]
+        if sample and any(job.sums[f] != sample[f]["sha256"] for f in used):
+            raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")
         if any(before.get(f) != after.get(f) for f in used):
             raise ProjectError("changed", "Your files changed while Sagit was checking, so this result was discarded. Run the check again.")
         report.update(originals=[{"name": f, "size": (job.folder / "files" / f).stat().st_size, "sha256": job.sums[f], "box_sha1": before.get(f)} for f in used],
@@ -204,7 +209,7 @@ def look(ws, status):
     try:
         files, seen = snapshot(BoxStore(folder=settings["folder"]["id"], tell=status.tell)), ws.read("seen.json", {"files": {}})["files"]
         changed = sorted(f for f in files.keys() | seen.keys() if files.get(f) != seen.get(f))
-        reports = [ws.report(i) for i in ws.checks()[:1]]
+        reports = ws.reports()[:1]
         used = {settings["project"], *(s["clip"] for r in reports for s in r["shots"])}
         last.update(files=len(files), changed=changed[:20], started_check=bool(used & set(changed)))
         ws.write("look.json", last)
@@ -221,8 +226,10 @@ def add_version(ws, status, path):
     settings = ws.read("settings.json")
     store, temp = BoxStore(folder=settings["folder"]["id"], tell=status.tell), ws.folder / "incoming.mp4"
     status.tell("fetching", name=path)
+    began = time.time()
     try:
         store.fetch(path, temp)
+        status.tell("fetched", name=path, size=temp.stat().st_size, seconds=round(time.time() - began, 1))
         engine.check_video(temp)
         engine.probe(temp)
         ws.add_version(temp, path, engine.sha256(temp))
@@ -230,6 +237,15 @@ def add_version(ws, status, path):
         raise ProjectError("missing", f"{path} is no longer in your footage folder.") from None
     finally:
         temp.unlink(missing_ok=True)
+
+
+def demo(ws, status):
+    """One visitor's run: fetch everything from the demo Box account again, compare it with the fixed list and do a normal check."""
+    sample = json.loads(Path(os.environ["SAGIT_SAMPLE"]).read_text(encoding="utf-8"))
+    add_version(ws, status, sample["approved"])
+    if ws.versions()[-1]["sha256"] != sample["files"][sample["approved"]]["sha256"]:
+        raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")
+    check(ws, status, "demo", sample["files"])
 
 
 def keep_awake(*args):
@@ -253,7 +269,7 @@ def main(folder, kind, *args):
         status = Status(ws, kind)
         try:
             {"check": lambda: check(ws, status, "asked"), "look": lambda: look(ws, status), "repair": lambda: repair(ws, status, *args),
-             "add-version": lambda: add_version(ws, status, *args)}[kind]()
+             "add-version": lambda: add_version(ws, status, *args), "demo": lambda: demo(ws, status)}[kind]()
             status.save(running=False, step="done")
         except ProjectError as e:
             status.save(running=False, step="problem", problem=str(e))

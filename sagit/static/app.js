@@ -48,8 +48,9 @@ async function load(fresh = false) {
   try {
     state = await api("state");
     const newest = state.checks[0]?.id;
-    if (newest && !state.busy && (fresh || !report || report.id !== newest || report.stale)) report = await api(`checks/${newest}`);
-    if (state.busy && report) report.stale = true;
+    if (!newest && !state.busy && !report?.recorded) report = null;
+    if (newest && !state.busy && (fresh || !report || report.id !== newest || report.old)) report = await api(`checks/${newest}`);
+    if (state.busy && report) report.old = true;
     render();
   } catch (e) { complain(e); }
   if (state?.busy) timer = setTimeout(load, 1000);
@@ -57,6 +58,7 @@ async function load(fresh = false) {
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !state?.busy) load(true); });
 
 function render() {
+  if (state.demo) return demo();
   const s = state.settings, look = state.look;
   $("#where").replaceChildren(...(s ? [h("span", {}, s.folder.name), h("span", { class: "quiet" }, s.watching ? (look ? `Watching. Last look ${when(look.at)}` : "Watching") : "Not watching")] : []));
   if (state.busy && state.status) { worked = true; return working(state.status); }
@@ -65,12 +67,17 @@ function render() {
   if (worked) { worked = false; main.focus({ preventScroll: true }); scrollTo(0, 0); }      // the buttons that were pressed are gone
 }
 
-// --- first use
+// --- first use, and later "Change project"
+function change() {
+  draft = { trail: [{ id: "0", name: "Box" }] };
+  main.replaceChildren(h("section", { class: "setup" }, h("h1", {}, "Change folder or project"), h("p", { class: "quiet" }, "Your approved versions and checks for this project are kept."), h("button", { onclick: () => render() }, "Go back")), h("section", { class: "setup", id: "setup" }));
+  main.focus({ preventScroll: true }); scrollTo(0, 0); choose();
+}
 function welcome() {
   const failed = state.status?.problem;
   main.replaceChildren(h("section", { class: "intro" },
     h("h1", {}, "Sagit checks that every shot in your video project is still the one your client approved."),
-    h("p", {}, "It supports simple hard-cut timelines. It does not check audio or titles, and it may miss a shift of a few frames in a slow shot."),
+    h("p", {}, "If a shot was swapped, Sagit finds the right clip in your footage and shows you both. It saves a repair only when you approve it, always as a separate copy."),
     failed && h("p", { class: "notice bad" }, failed)),
     h("section", { class: "setup", id: "setup" }));
   choose();
@@ -84,29 +91,58 @@ async function choose() {
   }
   const projects = page.files.filter(f => f.name.endsWith(".kdenlive")), videos = page.files.filter(f => /\.(mp4|mov|mkv|webm)$/i.test(f.name));
   const ready = here.id !== "0" && projects.length && videos.length;
-  const pick = (title, name, files) => h("fieldset", {}, h("legend", {}, title), files.map((f, i) =>
-    h("label", { class: "row" }, h("input", { type: "radio", name, value: f.name, checked: i === 0 }), h("span", {}, f.name), h("span", { class: "quiet num" }, size(f.size)))));
+  const pick = (title, name, files) => h("fieldset", {}, h("legend", {}, title), files.map(f =>
+    h("label", { class: "row" }, h("input", { type: "radio", name, value: f.name, required: true, checked: files.length === 1 }), h("span", {}, f.name), h("span", { class: "quiet num" }, size(f.size)))));
   box.replaceChildren(
     h("h2", {}, "Choose your footage folder"),
     h("nav", { class: "trail", "aria-label": "Folder" }, draft.trail.map((t, i) => i < draft.trail.length - 1
       ? h("button", { class: "link", onclick: () => { draft.trail.length = i + 1; choose(); } }, t.name) : h("span", { "aria-current": "true" }, t.name))),
-    page.folders.length ? h("ul", { class: "folders" }, page.folders.map(f => h("li", {}, h("button", { class: "row", onclick: () => { draft.trail.push(f); choose(); } }, f.name)))) : null,
     ready ? h("form", { onsubmit: e => e.preventDefault() }, pick("Which project should Sagit check?", "project", projects), pick("Which video did your client approve?", "approved", videos),
       h("button", { class: "main", onclick: act(async () => {
         const f = $("form", box);
+        if (!f.reportValidity()) throw new Error("Choose one project and one approved video.");
         await api("setup", { folder: here.id, name: here.name, project: f.project.value, approved: f.approved.value });
         report = null; await load();
       }) }, "Use this folder"))
-      : h("p", { class: "quiet" }, here.id === "0" ? "Open the folder that holds your project." : "Sagit needs a Kdenlive project and an approved video in the same folder. Open another folder, or add them in Box."));
+      : h("p", { class: "quiet" }, here.id === "0" ? "Open the folder that holds your project." : "Sagit needs a Kdenlive project and an approved video in the same folder. Open another folder, or add them in Box."),
+    ...(page.folders.length ? [ready && h("h2", {}, "Or open another folder"), h("ul", { class: "folders" }, page.folders.map(f => h("li", {}, h("button", { class: "row", onclick: () => { draft.trail.push(f); choose(); } }, f.name))))].filter(Boolean) : []));
+}
+
+// --- the public demo: one fixed sample, the same check
+const START = "Check the sample project";
+function start(label = START) {
+  return h("button", { class: "main", disabled: !state.left, onclick: act(async () => { await api("check", {}); report = null; await load(); }) }, label);
+}
+function demo() {
+  $("#where").replaceChildren(h("span", {}, "Sample project"), h("span", { class: "quiet" }, "Public demo"));
+  if (state.busy && state.status) { worked = true; return working(state.status); }
+  const failed = state.status?.problem;
+  if (report && (state.checks.length || report.recorded)) { result(); } else {
+    const intro = h("section", { class: "head" }, h("h1", {}, "Sagit checks that every shot in your video project is still the one your client approved."),
+      failed && h("p", { class: "notice bad" }, failed),
+      h("p", {}, "In this sample, two clips have the same file name, and the project now uses the wrong one. Sagit fetches the files from Box, finds the swapped shot and looks for the right clip."),
+      h("p", { class: "quiet" }, state.left ? "Every check is live and takes about a minute." : "The demo has reached its limit of live checks for today."),
+      h("div", { class: "acts" }, start(), state.recorded && h("button", { onclick: act(recorded) }, "See the last completed run")));
+    main.replaceChildren(h("div", { class: "verdict" }, intro));
+    if (state.recorded) api(`checks/${state.recorded.id}`).then(r => {
+      if (intro.isConnected) intro.after(h("figure", { class: "sample" }, strips({ ...r, result: "repair", still: true }), h("figcaption", {}, `From the last completed run, ${when(r.repaired.finished)}`)));
+    }).catch(() => {});
+  }
+  if (worked) { worked = false; main.focus({ preventScroll: true }); scrollTo(0, 0); }
+}
+async function recorded() {
+  report = { ...await api(`checks/${state.recorded.id}`), recorded: true };
+  render(); main.focus({ preventScroll: true }); scrollTo(0, 0);
 }
 
 // --- while a job runs
 const STEPS = {
+  queued: f => f.ahead === 1 ? "Someone else's check is running. You are next" : `${f.ahead} checks are ahead of yours`,
   starting: () => "Starting", fetching: () => "Fetching your files from Box", "box-wait": () => "Waiting for Box to answer. This can take a few minutes", "box-back": () => "Box answered. Carrying on", rendering: () => "Rendering the project from its source files",
   comparing: f => `Comparing ${plural(f.shots, "shot")} with your approved video`, looking: f => `Looking at ${plural(f.clips, "clip")} for shot ${f.shot}`,
   testing: f => `Testing the best ${plural(f.clips.length, "clip")} for shot ${f.shot}`, previews: () => "Preparing the previews", done: () => "Finishing",
 };
-const TITLES = { check: "Checking your project", look: "Checking your project", repair: "Saving your repaired project", "add-version": "Adding your approved video" };
+const TITLES = { check: "Checking your project", demo: "Checking the sample project", look: "Checking your project", repair: "Saving your repaired project", "add-version": "Adding your approved video" };
 function working(s) {
   const step = (STEPS[s.step] ?? STEPS.starting)(s.facts ?? {});
   say(step);
@@ -117,7 +153,7 @@ function working(s) {
   }
   $("h1", box).textContent = TITLES[s.kind] ?? "Working";
   $(".step", box).textContent = step;
-  const rows = [...s.files.map(f => [`Fetched ${f.name}`, `${size(f.size)} in ${f.seconds} s`]), ...s.tested.map(t => [`Tested ${t.name}`, `score ${t.ssim.toFixed(2)}`])];
+  const rows = [...s.files.map(f => [`Fetched ${f.name}`, `${size(f.size)} in ${f.seconds} s, checksum matches`]), ...s.tested.map(t => [`Tested ${t.name}`, `score ${t.ssim.toFixed(2)}`])];
   const log = $(".log", box);
   for (const [a, b] of rows.slice(log.children.length)) log.append(h("li", {}, h("span", {}, a), h("span", { class: "quiet num" }, b)));
 }
@@ -145,22 +181,23 @@ function result() {
       h("p", {}, `Sagit will compare ${state.settings.project} with ${file(state.versions.at(-1).path)}.`), h("div", { class: "acts" }, h("button", { class: "main", onclick: check() }, "Check my project"))), side());
     return;
   }
-  const [title, text] = headline(r);
+  const [title, text] = headline(r), live = !r.recorded, again = state.demo ? () => start("Run the sample again") : cls => h("button", { class: cls, onclick: check() }, "Check again");
   say(title);
   const media = r.shots.length > 0 && r.result !== "problem", fix = r.shots.filter(s => s.state === "repair").map(s => s.n), open = r.shots.filter(s => ["repair", "unresolved"].includes(s.state)).map(s => s.n);
   main.replaceChildren(
-    failed ? h("p", { class: "notice bad" }, failed) : "",
+    failed && live ? h("p", { class: "notice bad" }, failed) : "",
+    live ? "" : h("p", { class: "notice" }, `This is a recording of the last completed run, from ${when(r.repaired.finished)}. It is not live.`),
     h("div", { class: "verdict" }, h("section", { class: `head ${r.result}` },
       h("h1", {}, title.split(/(?<=\.) /).map(x => h("span", {}, x))), h("p", {}, text),
       r.repair_problem && h("p", { class: "notice bad" }, r.repair_problem),
       r.stale?.length ? h("p", { class: "notice" }, `${list(r.stale.map(file))} changed since the project was last saved.${r.outdated_proxies.length ? " Its proxy is outdated, so Kdenlive's preview may show the old picture." : ""}`) : null,
       h("p", { class: "quiet" }, `${r.project}, checked ${when(r.started)} against approved version ${r.version.n}`),
       h("div", { class: "acts" },
-        r.result === "repaired" && h("a", { class: "button main", href: `/download/${r.id}` }, "Download repaired project"),
-        !fix.length || r.result !== "repair" ? h("button", { class: r.result === "repaired" ? "" : "main", onclick: check() }, "Check again") : null)),
+        r.result === "repaired" && live && h("a", { class: "button main", href: `/download/${r.id}` }, state.demo ? "Download repaired project file" : "Download repaired project"),
+        !fix.length || r.result !== "repair" ? again(r.result === "repaired" ? "" : "main") : null)),
     media && strips(r)), media ? player(r) : "",
     r.result === "repair" ? decision(r, fix) : r.result === "unresolved" ? decision(r, []) : "",
-    r.shots.length ? proof(r) : "", side());
+    r.shots.length ? proof(r) : "", state.demo ? "" : side());
   if (open.length) $("#player")?.dispatchEvent(new CustomEvent("goto", { detail: open[0] }));
 }
 
@@ -172,7 +209,7 @@ function strips(r) {
     h("div", { class: "names", "aria-hidden": "true" }, h("span", {}, "Approved"), h("span", {}, r.result === "repaired" ? "Repaired" : "Your project")),
     h("ol", {}, r.shots.map(s => {
       const fixed = r.result === "repaired" && r.repaired.shots.includes(s.n), look = fixed ? "same" : s.state;
-      return h("li", { class: look }, h("button", { onclick: () => $("#player").dispatchEvent(new CustomEvent("goto", { detail: s.n })), "aria-label": `Shot ${s.n}: ${fixed ? "Repaired" : words[s.state]}. Go to this shot.` },
+      return h("li", { class: look }, h(r.still ? "div" : "button", r.still ? { class: "still" } : { onclick: () => $("#player").dispatchEvent(new CustomEvent("goto", { detail: s.n })), "aria-label": `Shot ${s.n}: ${fixed ? "Repaired" : words[s.state]}. Go to this shot.` },
         h("img", { src: `/media/${r.id}/approved-${s.n}.jpg`, alt: "", loading: "lazy" }), h("img", { src: `/media/${r.id}/${now(s.n)}-${s.n}.jpg`, alt: "", loading: "lazy" }),
         h("span", { class: "tag" }, h("b", {}, s.n), " ", fixed ? "Repaired" : words[s.state])));
     })));
@@ -262,7 +299,8 @@ function side() {
     h("div", {}, h("h2", {}, "Watching"),
       h("p", {}, s.watching ? `Sagit looks at ${s.folder.name} every hour and checks the project when it or its footage changes. It sleeps in between.` : "Sagit only checks when you ask."),
       state.look?.problem && h("p", { class: "notice bad" }, state.look.problem),
-      h("button", { "aria-pressed": String(s.watching), onclick: act(async () => { state = await api("watch", { on: !s.watching }); render(); }) }, s.watching ? "Pause watching" : "Watch this folder")),
+      h("button", { "aria-pressed": String(s.watching), onclick: act(async () => { state = await api("watch", { on: !s.watching }); render(); }) }, s.watching ? "Pause watching" : "Watch this folder"),
+      h("button", { class: "link", onclick: change }, "Change folder or project")),
     h("div", {}, h("h2", {}, "Approved versions"),
       h("ol", { class: "plain" }, state.versions.toReversed().map(v => h("li", {}, h("b", {}, `Version ${v.n}`), ` ${file(v.path)} `, h("span", { class: "quiet" }, `added ${when(v.added)}`)))),
       h("button", { onclick: act(async () => {

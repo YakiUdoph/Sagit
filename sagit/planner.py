@@ -44,16 +44,17 @@ def table(need, rows):
 class Gemini:
     """Google Gemini through a Fly.io connector. The key stays in the connector.
 
-    Free tier: 500 requests a day and about 15 a minute. This client stops at 12 a minute, and at 350 a day
-    so that 150 stay free for the public demo. Counts are kept in a file, because the Sprite sleeps.
+    Free tier: 500 requests a day and about 15 a minute. The private product stops at 350 a day, so that 150 stay
+    free for the public demo, which has its own limits (start.sh). Counts are kept in a file, because the Sprite sleeps.
     """
-    PER_MINUTE, TIMEOUT = 12, 25
+    TIMEOUT = 25
 
     def __init__(self, model="gemini-3.5-flash-lite", thinking="low", base=None, usage_file=None, per_day=None):
         self.model, self.thinking = model, thinking
         self.base = (base or os.environ.get("SAGIT_GEMINI_URL", "")).rstrip("/")
         self.usage_file = Path(usage_file or os.environ.get("SAGIT_USAGE_FILE", Path.home() / ".sagit-model-usage.json"))
         self.per_day = per_day or int(os.environ.get("SAGIT_MODEL_PER_DAY", "350"))
+        self.per_minute = int(os.environ.get("SAGIT_MODEL_PER_MINUTE", "12"))
         self.requests, self.sent, self.tokens = 0, [], 0
 
     def _reserve(self):
@@ -64,7 +65,7 @@ class Gemini:
             past = []
         if len(past) >= self.per_day:
             raise PlannerUnavailable("today's request limit is reached")
-        if sum(now - t < 60 for t in past) >= self.PER_MINUTE:
+        if sum(now - t < 60 for t in past) >= self.per_minute:
             raise PlannerUnavailable("too many requests this minute")
         self.usage_file.write_text(json.dumps([*past, now]))
         self.requests += 1

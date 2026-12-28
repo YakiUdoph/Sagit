@@ -168,8 +168,8 @@ class Job:
         a = self.timed("compare", read_frames, self.approved, 0, None, project.fps)
         b = self.timed("compare", read_frames, out, 0, None, project.fps)
         if len(a) != len(b):
-            raise ProjectError("length", f"The project is {len(b)} frames long and the approved video is {len(a)}. "
-                               "Found, not repairable: Sagit cannot line them up yet.")
+            raise ProjectError("length", f"Your project runs {len(b) / project.fps:.1f} seconds ({len(b)} frames) and the approved video runs "
+                               f"{len(a) / project.fps:.1f} seconds ({len(a)} frames). Sagit can only compare them when they have the same length.")
         self.approved_frames = a
         self.tell("comparing", shots=len(project.shots))
         return [self.timed("compare", score, a[s["at"]:s["at"] + s["length"]], b[s["at"]:s["at"] + s["length"]]) for s in project.shots]
@@ -183,7 +183,8 @@ class Job:
             except FileNotFoundError:
                 missing.append(c["path"])
         if missing:
-            raise ProjectError("missing-media", f"{len(missing)} source file(s) this project uses are missing. Found, not repairable.")
+            raise ProjectError("missing-media", f"Your project uses footage that is missing from the folder: {', '.join(missing[:3])}"
+                               f"{f' and {len(missing) - 3} more' if len(missing) > 3 else ''}. Put it back, then check again.")
         files = self.folder / "files"
         self.stale = [self.project.clips[i]["path"] for i in self.project.stale(files)]
         self.outdated_proxies = [self.project.clips[i]["path"] for i in self.project.stale(files) if self.project.clips[i]["proxy"]]
