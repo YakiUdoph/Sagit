@@ -82,12 +82,12 @@ button:disabled { opacity: 0.55; cursor: progress; }
 .about { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 26px; max-width: 76ch; }
 .about ul { padding-left: 1.2em; display: grid; gap: 8px; color: var(--dim); }
 
-.player { background: var(--panel); border-radius: 14px; padding: clamp(12px, 2vw, 22px); display: grid; gap: 14px; }
+.player { background: var(--panel); border-radius: 14px; padding: clamp(12px, 2vw, 22px); display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .views { display: flex; justify-content: center; gap: var(--gap); }
 .views figure { flex: 0 1 auto; min-width: 0; display: grid; gap: 8px; }
 .views video { display: block; width: 100%; max-height: max(300px, 50vh); border-radius: 8px; background: #000; }
 .views.wide { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-figcaption { color: var(--dim); font-size: 0.875rem; }
+figcaption { color: var(--dim); font-size: 0.875rem; overflow-wrap: anywhere; }
 .switch { display: none; }
 .bar { display: flex; align-items: center; gap: 14px; }
 .play { min-width: 84px; }
@@ -147,7 +147,7 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .log .num { white-space: nowrap; }
 
 @media (max-width: 720px) {
-  .switch { display: flex; gap: 6px; }
+  .switch { display: flex; flex-wrap: wrap; gap: 6px; }
   .switch button { flex: 1; padding-inline: 6px; font-size: 0.875rem; }
   .switch button[aria-pressed="true"] { background: var(--text); color: var(--ground); }
   .views figure { display: none; }

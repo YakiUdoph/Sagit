@@ -1,0 +1,532 @@
+[
+ {
+  "run": 1,
+  "started": "2026-12-30T12:34:41Z",
+  "passed": true,
+  "check_seconds": 34.4,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 6.0,
+   "comparing": 15.1,
+   "looking": 17.6,
+   "testing": 20.7,
+   "previews": 28.8,
+   "done": 34.4
+  },
+  "repair_seconds": 11.2,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.9,
+   "glass-and-notebook.kdenlive": 0.6,
+   "day1/VID_0003.mp4": 0.7,
+   "day2/VID_0002.mp4": 0.7,
+   "day2/VID_0004.mp4": 0.7,
+   "day2/VID_0007.mp4": 0.7,
+   "day1/VID_0005.mp4": 0.7,
+   "day1/VID_0006.mp4": 0.7,
+   "day1/VID_0002.mp4": 0.8,
+   "day2/VID_0008.mp4": 0.7
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:35:26Z",
+  "cost_usd": 0.00209
+ },
+ {
+  "run": 2,
+  "started": "2026-12-30T12:35:31Z",
+  "passed": true,
+  "check_seconds": 30.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.0,
+   "comparing": 12.6,
+   "looking": 14.1,
+   "testing": 17.2,
+   "previews": 24.8,
+   "done": 30.3
+  },
+  "repair_seconds": 10.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.8,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.7,
+   "day2/VID_0002.mp4": 0.7,
+   "day2/VID_0004.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.7,
+   "day1/VID_0006.mp4": 0.7,
+   "day2/VID_0007.mp4": 0.7,
+   "day2/VID_0008.mp4": 0.6
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:36:12Z",
+  "cost_usd": 0.00203
+ },
+ {
+  "run": 3,
+  "started": "2026-12-30T12:36:17Z",
+  "passed": true,
+  "check_seconds": 37.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.0,
+   "comparing": 12.1,
+   "looking": 20.6,
+   "testing": 23.7,
+   "previews": 31.3,
+   "done": 36.8
+  },
+  "repair_seconds": 10.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.7,
+   "day2/VID_0002.mp4": 0.7,
+   "day2/VID_0004.mp4": 0.6,
+   "day1/VID_0006.mp4": 0.7,
+   "day1/VID_0005.mp4": 0.7,
+   "day2/VID_0007.mp4": 0.7,
+   "day1/VID_0002.mp4": 0.8,
+   "day2/VID_0008.mp4": 0.7
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:37:05Z",
+  "cost_usd": 0.002
+ },
+ {
+  "run": 4,
+  "started": "2026-12-30T12:37:10Z",
+  "passed": true,
+  "check_seconds": 28.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.0,
+   "comparing": 11.6,
+   "looking": 13.1,
+   "testing": 15.7,
+   "previews": 22.7,
+   "done": 27.8
+  },
+  "repair_seconds": 9.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.7,
+   "day2/VID_0002.mp4": 1.0,
+   "day2/VID_0004.mp4": 0.6,
+   "day2/VID_0007.mp4": 0.7,
+   "day1/VID_0005.mp4": 0.7,
+   "day1/VID_0006.mp4": 0.8,
+   "day1/VID_0002.mp4": 0.8,
+   "day2/VID_0008.mp4": 0.5
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:37:48Z",
+  "cost_usd": 0.00196
+ },
+ {
+  "run": 5,
+  "started": "2026-12-30T12:37:53Z",
+  "passed": true,
+  "check_seconds": 34.8,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.5,
+   "comparing": 12.1,
+   "looking": 19.6,
+   "testing": 22.7,
+   "previews": 29.3,
+   "done": 34.8
+  },
+  "repair_seconds": 9.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 1.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.7,
+   "day2/VID_0002.mp4": 0.6,
+   "day2/VID_0004.mp4": 0.8,
+   "day1/VID_0006.mp4": 0.6,
+   "day2/VID_0007.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.9,
+   "day2/VID_0008.mp4": 0.7
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:38:38Z",
+  "cost_usd": 0.00216
+ },
+ {
+  "run": 6,
+  "started": "2026-12-30T12:38:43Z",
+  "passed": true,
+  "check_seconds": 37.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 4.5,
+   "comparing": 11.1,
+   "looking": 21.7,
+   "testing": 24.2,
+   "previews": 31.8,
+   "done": 37.3
+  },
+  "repair_seconds": 10.1,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.6,
+   "day2/VID_0002.mp4": 0.5,
+   "day2/VID_0004.mp4": 0.6,
+   "day2/VID_0007.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.6,
+   "day1/VID_0006.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.7,
+   "day2/VID_0008.mp4": 0.6
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": "Guided search is unavailable (service error 503). Sagit used its own order instead. You can try a guided search again later.",
+  "finished": "2026-12-30T12:39:30Z",
+  "cost_usd": 0.00216
+ },
+ {
+  "run": 7,
+  "started": "2026-12-30T12:39:35Z",
+  "passed": true,
+  "check_seconds": 32.8,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.0,
+   "comparing": 11.1,
+   "looking": 18.1,
+   "testing": 20.7,
+   "previews": 27.2,
+   "done": 32.8
+  },
+  "repair_seconds": 9.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.8,
+   "day2/VID_0002.mp4": 0.6,
+   "day2/VID_0004.mp4": 0.7,
+   "day2/VID_0007.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.6,
+   "day1/VID_0006.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.6,
+   "day2/VID_0008.mp4": 0.5
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:40:17Z",
+  "cost_usd": 0.00212
+ },
+ {
+  "run": 8,
+  "started": "2026-12-30T12:40:22Z",
+  "passed": true,
+  "check_seconds": 38.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 5.0,
+   "comparing": 11.1,
+   "looking": 23.2,
+   "testing": 25.7,
+   "previews": 33.3,
+   "done": 38.3
+  },
+  "repair_seconds": 9.6,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.9,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.6,
+   "day2/VID_0002.mp4": 0.6,
+   "day2/VID_0004.mp4": 0.6,
+   "day2/VID_0007.mp4": 0.6,
+   "day1/VID_0006.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.7,
+   "day2/VID_0008.mp4": 0.6
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:41:10Z",
+  "cost_usd": 0.00222
+ },
+ {
+  "run": 9,
+  "started": "2026-12-30T12:41:15Z",
+  "passed": true,
+  "check_seconds": 27.3,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.5,
+   "rendering": 4.5,
+   "comparing": 11.1,
+   "looking": 12.6,
+   "testing": 15.2,
+   "previews": 21.8,
+   "done": 26.8
+  },
+  "repair_seconds": 10.1,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.5,
+   "day1/VID_0003.mp4": 0.6,
+   "day2/VID_0002.mp4": 0.6,
+   "day2/VID_0004.mp4": 0.6,
+   "day2/VID_0007.mp4": 0.5,
+   "day1/VID_0006.mp4": 0.5,
+   "day1/VID_0005.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.6,
+   "day2/VID_0008.mp4": 0.6
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:41:53Z",
+  "cost_usd": 0.00211
+ },
+ {
+  "run": 10,
+  "started": "2026-12-30T12:41:58Z",
+  "passed": true,
+  "check_seconds": 30.4,
+  "steps": {
+   "starting": 0.0,
+   "fetching": 1.0,
+   "rendering": 4.5,
+   "comparing": 13.7,
+   "looking": 15.2,
+   "testing": 18.2,
+   "previews": 24.8,
+   "done": 30.4
+  },
+  "repair_seconds": 10.1,
+  "fetched": {
+   "glass-and-notebook-approved.mp4": 0.7,
+   "glass-and-notebook.kdenlive": 0.4,
+   "day1/VID_0003.mp4": 0.5,
+   "day2/VID_0002.mp4": 0.6,
+   "day2/VID_0004.mp4": 0.6,
+   "day1/VID_0005.mp4": 0.5,
+   "day2/VID_0007.mp4": 0.5,
+   "day1/VID_0006.mp4": 0.6,
+   "day1/VID_0002.mp4": 0.7,
+   "day2/VID_0008.mp4": 0.6
+  },
+  "problems": [],
+  "score": [
+   {
+    "ssim": 0.9963,
+    "low": 0.9957,
+    "bits": 0.1,
+    "frames": 90
+   },
+   {
+    "ssim": 0.9951,
+    "low": 0.9938,
+    "bits": 0.29,
+    "frames": 120
+   },
+   {
+    "ssim": 0.9917,
+    "low": 0.9901,
+    "bits": 0.43,
+    "frames": 90
+   }
+  ],
+  "guide": null,
+  "finished": "2026-12-30T12:42:38Z",
+  "cost_usd": 0.00211
+ }
+]

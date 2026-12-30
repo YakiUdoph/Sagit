@@ -107,6 +107,15 @@ class Line:
             new.replace(old)
 
 
+def public(data):
+    """What a visitor may see of a stored record: everything except the Box folder's ID, which is in "job" and in the settings."""
+    if isinstance(data, list):
+        return [public(x) for x in data]
+    if isinstance(data, dict):
+        return {k: {"name": v["name"]} if k == "folder" and isinstance(v, dict) else public(v) for k, v in data.items() if k != "job"}
+    return data
+
+
 class Demo(web.Handler):
     root = line = limits = sample = None
     warmed = 0
@@ -122,6 +131,9 @@ class Demo(web.Handler):
             if (self.root / "visitors" / self.visitor).is_dir():
                 self.ws = Workspace(self.root / "visitors" / self.visitor)
         super().handle_with(action)
+
+    def send_json(self, data, status=200):
+        super().send_json(public(data), status)
 
     def recorded(self):
         return Workspace(self.root / "recorded")

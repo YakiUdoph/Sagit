@@ -28,7 +28,7 @@ class Visitor(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(mock.patch.dict(os.environ, SAGIT_SAMPLE=str(SAMPLE), SAGIT_BOX_FOLDER="7", SAGIT_BOX_URL="http://127.0.0.1:9"))
+        self.enterContext(mock.patch.dict(os.environ, SAGIT_SAMPLE=str(SAMPLE), SAGIT_BOX_FOLDER="4526", SAGIT_BOX_URL="http://127.0.0.1:9"))
         self.enterContext(mock.patch.object(demo.Demo, "log_message"))
         self.enterContext(mock.patch.object(demo.Demo, "warm"))
         self.go, self.jobs = threading.Event(), []
@@ -71,7 +71,7 @@ class Visitor(unittest.TestCase):
     def test_what_a_visitor_sends_with_a_check_is_ignored(self):
         cookie = self.post("/api/check", {"folder": "0", "project": "../x.kdenlive"})[2]
         settings = Workspace(self.root / "visitors" / cookie.split("=")[1]).read("settings.json")
-        self.assertEqual((settings["folder"]["id"], settings["project"]), ("7", "glass-and-notebook.kdenlive"))
+        self.assertEqual((settings["folder"]["id"], settings["project"]), ("4526", "glass-and-notebook.kdenlive"))
 
     def test_first_visit(self):
         state = self.state()
@@ -84,11 +84,15 @@ class Visitor(unittest.TestCase):
         ws = Workspace(self.root / "visitors" / a.split("=")[1])
         (ws.check_folder(test_web.ID) / "media").mkdir(parents=True)
         (ws.check_folder(test_web.ID) / "media/project.mp4").write_bytes(b"x")
-        ws.save_report({"id": test_web.ID, "job": ws.job(), "started": "", "trigger": "demo", "result": "repair", "project": "p", "version": {"id": 1, "n": 1}, "shots": [test_web.shot(1, "repair")]})
+        ws.save_report({"id": test_web.ID, "job": ws.job(), "started": "", "trigger": "demo", "result": "repair", "project": "p", "version": {"id": 1, "n": 1, "job": ws.job()}, "shots": [test_web.shot(1, "repair")]})
+        ws.write("versions.json", [{"id": 1, "n": 1, "job": ws.job(), "path": "a.mp4", "sha256": "", "added": ""}])
         for path in (f"/api/checks/{test_web.ID}", f"/media/{test_web.ID}/project.mp4"):
             self.assertEqual(self.ask("GET", path, Cookie=a)[0], 200)
             for other in ("", "sagit=" + "0" * 32, "sagit=../" + a.split("=")[1]):
                 self.assertEqual(self.ask("GET", path, Cookie=other)[0], 404)
+        for path in (f"/api/checks/{test_web.ID}", "/api/state"):          # the Box folder's ID is nowhere in the answers
+            self.assertNotIn(b"4526", self.ask("GET", path, Cookie=a)[2])
+        self.assertEqual(self.state(a)["settings"]["folder"], {"name": "Sample footage"})
         self.assertEqual(self.post(f"/api/checks/{test_web.ID}/approve", {"shots": [1]})[0], 404)
         self.assertEqual(self.post(f"/api/checks/{test_web.ID}/approve", {"shots": [1]}, a)[0], 202)
 
