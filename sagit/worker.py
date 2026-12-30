@@ -250,6 +250,9 @@ def add_version(ws, status, path):
 def demo(ws, status):
     """One visitor's run: fetch everything from the demo Box account again, compare it with the fixed list and do a normal check."""
     sample = json.loads(Path(os.environ["SAGIT_SAMPLE"]).read_text(encoding="utf-8"))
+    listed = snapshot(BoxStore(folder=ws.read("settings.json")["folder"]["id"], tell=status.tell))
+    if listed != {name: f["sha1"] for name, f in sample["files"].items()}:          # before anything is downloaded
+        raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")
     add_version(ws, status, sample["approved"])
     if ws.versions()[-1]["sha256"] != sample["files"][sample["approved"]]["sha256"]:
         raise ProjectError("sample-changed", "The sample files have changed, so this check was stopped.")

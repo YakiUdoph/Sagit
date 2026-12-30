@@ -2,7 +2,8 @@
 
 Usage: python inventory.py [--rules]      (SAGIT_BOX_URL must be set)
 Exits with an error if there is anything except the "Sagit demo" folder and its approved files: other files, other folders,
-changed files, older versions, or files in Box's Trash, where deleted files stay for 30 days and can be restored.
+changed files, older versions, or files in Box's Trash, where deleted files stay for 30 days.
+"Refused" means that this Sprite can't open that list. It does not mean that the list is empty: look in Box itself for that.
 --rules: after a clean result, also print the exact paths the connection needs, for its access policy.
 """
 import json
@@ -51,23 +52,24 @@ def inventory(box, approved):
             rules.append(f"/2.0/files/{e['id']}/content")
             if e["type"] == "file":
                 old = attempt(box, f"/2.0/files/{e['id']}/versions", "id,name,size,sha1", lines, f"older versions of {path}")
-                wrong += [f"older version of {path}: {v['name']}, {v['size']} bytes" for v in old]
+                wrong += [f"older version of {path}: {v['name']}, {v['size']} bytes" for v in old or []]
     wrong += [f"approved file that is missing: {f}" for f in approved if f"{FOLDER}/{f}" not in seen]
     trash = attempt(box, "/2.0/folders/trash/items", "type,id,name,size", lines, "Trash")
-    wrong += [f"{e['type']} in the Trash: {e['name']}" for e in trash]
-    lines.append(f"Trash: {len(trash)} items")
+    if trash is not None:
+        wrong += [f"{e['type']} in the Trash: {e['name']}" for e in trash]
+        lines.append(f"Trash: {len(trash)} items")
     return lines, wrong, rules
 
 
 def attempt(box, path, fields, lines, what):
-    """These calls may be refused, which means that this Sprite can't see them. Any other failure must not pass as 'nothing there'."""
+    """None if refused: this Sprite can't see the list, whatever is in it. Any other failure must not pass as 'nothing there'."""
     try:
         return entries(box, path, fields)
     except ProjectError as e:
         if e.code != "box-access":
             raise
         lines.append(f"{what}: refused")
-        return []
+        return None
 
 
 def main():

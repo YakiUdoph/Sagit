@@ -130,8 +130,13 @@ class Visitor(unittest.TestCase):
             self.assertEqual(ws.report(ws.checks()[0])["code"], "sample-changed")
 
     def test_a_wrong_approved_video_stops_the_run(self):
-        ws = mock.Mock(versions=lambda: [{"sha256": "0"}])
-        with mock.patch.object(worker, "add_version"), mock.patch.object(worker, "check") as check, self.assertRaises(ProjectError):
+        ws = mock.Mock(versions=lambda: [{"sha256": "0"}], read=lambda _: {"folder": {"id": "7"}})
+        good = {name: f["sha1"] for name, f in json.loads(SAMPLE.read_text())["files"].items()}
+        for files in ({}, dict(list(good.items())[1:])):          # nothing is downloaded if the list already differs
+            with mock.patch.object(worker, "snapshot", return_value=files), mock.patch.object(worker, "add_version") as add, self.assertRaises(ProjectError):
+                worker.demo(ws, mock.Mock())
+            add.assert_not_called()
+        with mock.patch.object(worker, "snapshot", return_value=good), mock.patch.object(worker, "add_version"), mock.patch.object(worker, "check") as check, self.assertRaises(ProjectError):
             worker.demo(ws, mock.Mock())
         check.assert_not_called()
 
@@ -182,6 +187,19 @@ class Inventory(unittest.TestCase):
         self.put("Sagit demo/day1/a.mp4", b"ONE")
         (self.tmp / "Sagit demo/p.kdenlive").unlink()
         self.assertEqual(self.look()[1], ["file that differs from the approved one: Sagit demo/day1/a.mp4", "approved file that is missing: p.kdenlive"])
+
+    def test_a_refused_list_is_not_called_empty(self):
+        get = self.tool.BoxStore._get
+
+        def refuse(box, path, *more, **options):
+            if "trash" in path or "versions" in path:
+                raise ProjectError("box-access", "refused")
+            return get(box, path, *more, **options)
+        with mock.patch.object(self.tool.BoxStore, "_get", refuse):
+            lines, wrong, _ = self.look()
+        self.assertEqual(wrong, [])
+        self.assertIn("Trash: refused", lines)
+        self.assertFalse([x for x in lines if "0 items" in x])
 
     def test_a_failure_is_not_an_empty_account(self):
         with self.assertRaises(ProjectError):
