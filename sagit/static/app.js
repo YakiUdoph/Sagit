@@ -62,9 +62,9 @@ async function load(again = false) {
     if (!newest) report = null;
     if (newest && (!report || (!state.busy && (again || report.id !== newest || report.old)))) report = await api(`checks/${newest}`);
     if (state.busy && report) report.old = true;
-    if (state.demo && state.recorded && !sample) sample = await api(`checks/${state.recorded.id}`).catch(() => null);
     misses = 0;
     render();
+    if (state.demo && state.recorded && !sample) { sample = await api(`checks/${state.recorded.id}`).catch(() => null); if (sample) render(); }          // the words first, then the pictures
   } catch (e) { misses++; complain(e); }
   if (state?.busy && misses < 9) timer = setTimeout(load, 1000 * 2 ** misses);          // slower after each failure, and then not at all
   const next = new Date(state?.watch?.next ?? NaN) - Date.now();
@@ -120,11 +120,11 @@ function idle() {
   }
   say(h("h1", {}, "One shot in this project is wrong"), !fresh && failure(),
     h("p", {}, "Sagit checks that every shot in your video project is still the one your client approved."),
-    h("p", {}, `Here, two clips had the same file name and one got swapped. ${sample ? "Tap the shot you think is wrong, or let Sagit find it." : "Let Sagit find it."}`),
+    h("p", {}, `Here, two clips had the same file name and one got swapped. ${sample || state.recorded ? "Tap the shot you think is wrong, or let Sagit find it." : "Let Sagit find it."}`),
     h("div", { class: "acts" }, start(), state.recorded && h("button", { onclick: act(async () => { opened = { ...await api(`checks/${state.recorded.id}`), recorded: true }; render(); toTop(); }) }, "See the last completed run")),
     h("p", { class: "hint", role: "status" }),
     h("p", { class: "note" }, state.left ? "Every check is live. It gets the files from Box again and takes about 35 seconds." : `${LIMIT} You can still look at the last completed run.`));
-  board(sample, { source: sample && `Pictures from the last completed run, ${when(sample.started)}` });
+  board(sample, { source: sample && `Pictures from the last completed run, ${when(sample.started)}`, soon: Boolean(state.recorded) });
 }
 function guess(r, s) {
   const hint = $("#say .hint");
@@ -211,9 +211,9 @@ function result(r) {
 
 // --- the right side: one row per video, one column per shot, and the same videos side by side below. All of it from one real check.
 let shown = null, drawn = "", lanes = [], videos = [], still = [], pos = 0;
-function board(r, { results = false, scan = false, tested = null, source = null } = {}) {
+function board(r, { results = false, scan = false, tested = null, source = null, soon = false } = {}) {
   const has = Boolean(r?.shots.length) && r.result !== "problem";
-  $("#hero").classList.toggle("solo", !has); $("#bench").hidden = $("#find").hidden = !has;
+  $("#hero").classList.toggle("solo", !has && !soon); $("#bench").hidden = $("#find").hidden = !has;
   if (!has) { play(false); shown = null; drawn = ""; videos = []; $("#views").replaceChildren(); return; }
   const done = results && r.result === "repaired", fixed = s => results && (done ? r.repaired.shots.includes(s.n) : s.state === "repair");
   const third = done ? "repaired" : r.shots.some(fixed) ? "repair" : results ? null : "wait", label = third === "repair" ? "Preview repair" : "Repaired";

@@ -10,6 +10,7 @@ All footage is our own: short phone clips. The projects are simple edits written
 | The same searches with the right clip removed | 40 of 40 correctly found no match |
 | Damaged or unsafe project files | 14 of 14 refused with a clear reason |
 | The demo with real Box files, 10 runs in a row | 10 of 10 passed |
+| Watching, with a real change in Box | Noticed at the next hourly look, and a check started by itself |
 | A missing title | **Not detected.** Sagit does not check titles |
 | Benefit from the AI model | **None measured** |
 
@@ -63,6 +64,15 @@ December 30, 2026, on Fly.io, ten runs one after another. A run passes only if a
 - An earlier start of ten runs stopped at once each time, because the demo still pointed to a folder that had been replaced in Box. No check ran. We corrected the setting and started again.
 
 Raw results: `foundation/evidence/demo-runs-dec30.json`.
+
+## Watching, with a real change in Box
+On December 30, 2026, we replaced one of the project's clips in Box, `day2/VID_0004.mp4`, with different footage under the same name. One test, on the private Sagit with its normal hourly schedule.
+
+- At the next look, 23:17 UTC, Sagit noticed the change and started a check without being asked. The look before it had found nothing new.
+- The check took 42 seconds. It reported shot 3, which uses that clip, as wrong. The right footage was no longer in the folder, so Sagit found no reliable match and offered no repair for it. The best other clip scored 0.51, and 0.75 is needed.
+- Shot 2, the swapped shot in our sample, was found as before.
+
+The demo page shows these looks with their real dates: `demo/watching.json`.
 
 ## Known limits
 - One video track with simple hard cuts. Other projects are refused with a reason.

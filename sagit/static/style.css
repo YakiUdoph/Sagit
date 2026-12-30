@@ -67,7 +67,7 @@ header { display: flex; align-items: center; gap: 12px 28px; padding-block: 20px
 .bench.wide { --high: clamp(64px, 6.6vw, 96px); }
 .table { display: grid; grid-template-columns: var(--names) minmax(0, 1fr); gap: 12px; }
 .names { overflow-wrap: anywhere; display: grid; grid-auto-rows: var(--high); gap: 14px; align-items: center; padding-block: 6px; font-weight: 600; font-size: 0.9375rem; line-height: 1.25; color: #ecdcc6; }
-.lanes { position: relative; display: grid; gap: 14px; overflow-x: auto; padding: 6px; margin-inline: -6px; }
+.lanes { position: relative; display: grid; gap: 14px; overflow-x: auto; padding: 6px 12px; margin-inline: -12px; }
 .lane { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(var(--narrow, 58px), 1fr); gap: 6px; height: var(--high); }
 .bench.wide .lane { --narrow: 96px; }
 .shot { all: unset; box-sizing: border-box; display: block; height: var(--high); border-radius: 7px; cursor: pointer; background: #24160f; position: relative; transition: transform 0.45s cubic-bezier(0.3, 1.5, 0.5, 1), box-shadow 0.25s, opacity 0.3s; }
