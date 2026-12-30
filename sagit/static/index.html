@@ -6,22 +6,64 @@
 <title>Sagit</title>
 <meta name="description" content="Sagit checks that every shot in your video project is still the one your client approved.">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#14181b">
+<meta name="theme-color" content="#2f6a5c">
 <link rel="icon" href="/icon.svg">
+<link rel="preload" href="/fonts/gabarito.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<a class="skip" href="#main">Skip to the result</a>
-<header class="top">
-  <span class="mark"><img src="/icon.svg" alt="" width="28" height="28">Sagit</span>
-  <span id="where" class="where"></span>
-</header>
-<section id="watch" class="watch" aria-label="Watching" hidden></section>
-<main id="main" tabindex="-1"><p class="quiet">Loading…</p></main>
+<a class="skip" href="#say">Skip to the result</a>
+<main id="main">
+  <div class="top" id="top"><div class="in">
+    <header>
+      <a class="logo" href="/"><img src="/icon.svg" alt="" width="32" height="32">Sagit</a>
+      <p class="watch" id="watch" hidden><i></i><span></span></p>
+    </header>
+    <div class="hero solo" id="hero">
+      <section class="say" id="say" tabindex="-1" aria-label="Result"><p>Loading…</p></section>
+      <section class="bench" id="bench" aria-label="Every shot, in rows" hidden>
+        <div class="table"><div class="names" id="names" aria-hidden="true"></div><div class="lanes" id="lanes"></div></div>
+        <div class="play"><button id="play" type="button">Play</button><input id="seek" type="range" min="0" max="1" step="1" value="0" aria-label="Position in the video"></div>
+        <p class="note" id="source" hidden></p>
+      </section>
+    </div>
+  </div></div>
+  <section class="decide band" id="decide" aria-label="Your decisions" hidden><div class="in"></div></section>
+  <section class="find band" id="find" aria-label="Side by side" hidden><div class="in">
+    <div class="pair">
+      <div class="views" id="views"></div>
+      <div><h2 id="tested"></h2><div class="clips" id="clips"></div><p class="note" id="rule"></p></div>
+    </div>
+    <div id="report"></div>
+  </div></section>
+  <section class="away band" id="away" hidden><div class="in">
+    <h2>It keeps looking after you've closed the project</h2>
+    <p>Sagit wakes once an hour, looks at your Box folder, and goes back to sleep. If a file your project uses has changed, it starts a check itself.</p>
+    <ol class="day" id="day"></ol>
+    <p class="log" id="log"></p>
+    <div class="acts" id="looking"></div>
+  </div></section>
+  <section class="side band" id="side" aria-label="Your project and its history" hidden><div class="in"></div></section>
+  <section class="proof band" id="proof" hidden><div class="in">
+    <h2>What it did in testing</h2>
+    <div class="nums">
+      <p><strong>40 of 40</strong>Searches of a 40-clip folder that found the right clip, with no wrong matches. This was the same footage used in earlier tests.</p>
+      <p><strong>25 of 25</strong>Cases passed with clips Sagit had never seen, filmed in the same house.</p>
+      <p><strong>10 of 10</strong>Full demo runs in a row with real files from Box. A check took about 33 seconds.</p>
+    </div>
+    <ul class="rules">
+      <li><h3>You approve every repair</h3>Sagit saves a separate copy. Your original project is never changed.</li>
+      <li><h3>The pictures decide</h3>An AI model can suggest where to look first. Only the measured match picks a clip.</li>
+      <li><h3>Your Box login stays out of it</h3>Fly.io holds the connection to Box. The Sprite that runs Sagit never sees your login.</li>
+    </ul>
+  </div></section>
+  <section class="limits band" id="limits"><div class="in">
+    <h2>What Sagit doesn't check</h2>
+    <ul><li>Audio, titles and logos</li><li>Timelines with effects or transitions. It supports simple hard cuts in Kdenlive</li><li>A shift of only a few frames in a slow shot, which it may miss</li></ul>
+  </div></section>
+</main>
 <p id="live" class="sr" role="status" aria-live="polite"></p>
-<footer class="foot">
-  <p>Sagit supports simple hard-cut timelines in Kdenlive. It does not check audio or titles, and it may miss a shift of a few frames in a slow shot.</p>
-</footer>
+<footer><div class="in"><span>Sagit, built on Fly.io Sprites with Box for Hack-mas 2026</span><span id="about"></span></div></footer>
 <noscript><p class="notice bad">Sagit's page needs JavaScript to show results.</p></noscript>
 <script src="/app.js" type="module"></script>
 </body>

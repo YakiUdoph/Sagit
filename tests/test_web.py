@@ -56,9 +56,10 @@ class Page(unittest.TestCase):
         return status, json.loads(body)
 
     def test_page_and_safety_headers(self):
-        for path in ("/", "/app.js", "/style.css", "/icon.svg"):
+        for path, kind in (("/", "text/html"), ("/app.js", "javascript"), ("/style.css", "text/css"), ("/icon.svg", "image/svg"), ("/fonts/gabarito.woff2", "font/woff2"), ("/fonts/figtree.woff2", "font/woff2")):
             status, headers, body = self.ask("GET", path)
             self.assertEqual(status, 200)
+            self.assertIn(kind, headers["Content-Type"])
             self.assertTrue(body)
             self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
             self.assertNotIn("unsafe", headers["Content-Security-Policy"])
@@ -142,7 +143,7 @@ class Page(unittest.TestCase):
             return json.loads(self.ask("GET", "/api/state")[2])["watch"]
         answer = mock.Mock(returncode=0, stdout='{"data":{"enabled":true,"name":"sagit-look","next_run_at":"2026-12-28T11:17:00Z"}}')
         with mock.patch.object(web.shutil, "which", return_value="x"), mock.patch.object(web.subprocess, "run", return_value=answer) as asked:
-            self.assertEqual(watch(), {"on": False, "last": None, "look": None, "next": None})
+            self.assertEqual(watch(), {"on": False, "last": None, "look": None, "looks": [], "next": None})
             asked.assert_not_called()
             self.ws.write("seen.json", {"job": "5/other.kdenlive", "at": "2026-12-28T10:00:01Z", "files": {}})
             self.assertIsNone(watch()["last"])                  # another project's look says nothing about this one
@@ -170,6 +171,21 @@ class Page(unittest.TestCase):
         self.assertEqual((look["started_check"], look["changed"], because), (False, ["notes.txt"], None))
         look, because = self.look({**files, "card/2.mp4": "5", "new.mp4": "6"})
         self.assertEqual((look["started_check"], because), (True, ["card/2.mp4"]))
+
+    def test_the_page_shows_the_looks_that_were_really_made(self):
+        def look(hour, files):
+            with mock.patch.object(worker, "now", return_value=f"2026-12-28T{hour:02}:17:03Z"):
+                self.look(files)
+        look(9, {"a.kdenlive": "1"})
+        self.ws.write("seen.json", {"job": "5/a.kdenlive", "at": "2026-12-28T09:17:03Z", "files": {"a.kdenlive": "1"}})
+        look(10, {"a.kdenlive": "1"})
+        look(11, {"a.kdenlive": "2"})
+        self.assertEqual([(x["at"][11:13], x["started_check"], x["because"]) for x in self.ws.looks()], [("09", True, []), ("10", False, []), ("11", True, ["a.kdenlive"])])
+        for hour in range(12, 24):
+            look(hour, {"a.kdenlive": "2"})
+        self.assertLessEqual(len(json.loads(self.ask("GET", "/api/state")[2])["watch"]["looks"]), 24)
+        self.ws.write("settings.json", {**SETTINGS, "project": "other.kdenlive"})
+        self.assertEqual(self.ws.looks(), [])                   # another project's looks say nothing about this one
 
     def test_a_full_disk_is_explained(self):
         full = OSError(28, "No space left on device")

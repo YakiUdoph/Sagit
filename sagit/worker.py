@@ -220,13 +220,13 @@ def look(ws, status):
         changed = sorted(f for f in files.keys() | before.keys() if files.get(f) != before.get(f)) if seen else []
         because = [f for f in changed if f in used]
         last.update(files=len(files), changed=changed[:20], because=because[:20], started_check=bool(because) or not seen)
-        ws.write("look.json", last)
+        ws.save_look(last)
         if last["started_check"]:
             check(ws, status, "schedule", because=because[:20])
         else:
             ws.write("seen.json", {"job": last["job"], "at": last["at"], "files": files})
     except ProjectError as e:
-        ws.write("look.json", {**last, "problem": str(e)})
+        ws.save_look({**last, "problem": str(e)})
 
 
 def add_version(ws, status, path):

@@ -70,6 +70,8 @@ It uses two Fly.io connectors: **Box** for the footage and **Google Gemini** for
 
 It uses Kdenlive 26.12.0, MLT 7.43.0 and FFmpeg 9.1. `sagit/setup_sprite.sh` installs them on a Sprite.
 
+The page uses two fonts, Gabarito and Figtree, both under the SIL Open Font License. The licences are in [sagit/static/fonts](sagit/static/fonts).
+
 Run the tests with Python, NumPy and FFmpeg:
 ```
 python tests/test_engine.py

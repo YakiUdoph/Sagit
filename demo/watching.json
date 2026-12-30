@@ -1,0 +1,32 @@
+{
+ "note": "Recorded on the private Sagit that watches this same Box folder. Its maker replaced a clip in Box to test it. Watching is off in this public demo.",
+ "looks": [
+  {
+   "at": "2026-12-30T22:17:03Z",
+   "files": 10,
+   "changed": [],
+   "because": [],
+   "started_check": false
+  },
+  {
+   "at": "2026-12-30T23:17:09Z",
+   "files": 10,
+   "changed": [
+    "day2/VID_0004.mp4"
+   ],
+   "because": [
+    "day2/VID_0004.mp4"
+   ],
+   "started_check": true,
+   "check": {
+    "started": "2026-12-30T23:17:10Z",
+    "seconds": 42.2,
+    "result": "repair",
+    "swapped": [
+     2,
+     3
+    ]
+   }
+  }
+ ]
+}

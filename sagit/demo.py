@@ -117,7 +117,7 @@ def public(data):
 
 
 class Demo(web.Handler):
-    root = line = limits = sample = None
+    root = line = limits = sample = watched = None
     warmed = 0
 
     def handle_with(self, action):
@@ -167,7 +167,7 @@ class Demo(web.Handler):
         if place:
             state["status"] = {"kind": "check", "running": True, "step": "queued", "facts": {"ahead": place}, "files": [], "tested": []}
         report = self.recorded().report(last[0]) if last else None
-        return {**state, "busy": place is not None, "demo": True, "left": self.limits.left(), "recorded": report and {"id": report["id"], "at": report["repaired"]["finished"]}}
+        return {**state, "busy": place is not None, "demo": True, "left": self.limits.left(), "watched": self.watched, "recorded": report and {"id": report["id"], "at": report["repaired"]["finished"]}}
 
     def download(self, check_id):
         """Only the repaired project file: the sample footage is not handed out."""
@@ -224,6 +224,8 @@ def make(root, port):
     (root / "visitors").mkdir(parents=True, exist_ok=True)
     Demo.root, Demo.line, Demo.limits = root, Line(root), Limits(root / "limits.json")
     Demo.sample = json.loads(Path(os.environ["SAGIT_SAMPLE"]).read_text(encoding="utf-8"))
+    looks = Path(os.environ["SAGIT_SAMPLE"]).with_name("watching.json")          # real looks, recorded on the maker's own Sagit
+    Demo.watched = json.loads(looks.read_text(encoding="utf-8")) if looks.exists() else None
     return web.Server(("127.0.0.1", port), Demo)
 
 

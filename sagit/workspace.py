@@ -70,6 +70,15 @@ class Workspace:
         """The last scheduled look at this project."""
         return self.this_job("look.json")
 
+    def looks(self):
+        """The latest scheduled looks at this project, oldest first, for the page."""
+        rows, last, job = self.read("looks.json", []), self.look(), self.job()
+        return [r for r in (rows or [last]) if r and r["job"] == job]
+
+    def save_look(self, look):
+        self.write("look.json", look)
+        self.write("looks.json", [*(r for r in self.read("looks.json", []) if r["at"] != look["at"]), look][-48:])
+
     def this_job(self, name):
         data = self.read(name)
         return data if data and data.get("job", self.job()) == self.job() else None

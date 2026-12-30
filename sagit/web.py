@@ -24,10 +24,11 @@ from engine import ProjectError
 from workspace import Workspace, now
 
 HERE = Path(__file__).resolve().parent
-STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/icon.svg": "icon.svg"}
+STATIC = {"/": "index.html", "/app.js": "app.js", "/style.css": "style.css", "/icon.svg": "icon.svg", "/fonts/gabarito.woff2": "fonts/gabarito.woff2", "/fonts/figtree.woff2": "fonts/figtree.woff2"}
+mimetypes.add_type("font/woff2", ".woff2")
 MEDIA = re.compile(r"(approved|project|repair|repaired)(-\d{1,4})?\.(mp4|jpg)")
 HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; "
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; connect-src 'self'; "
                                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin", "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
@@ -171,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         ws, settings = self.ws, self.ws.read("settings.json")
         on, look, seen = bool(settings and settings.get("watching")), ws.look(), ws.seen()
         last = max(filter(None, (look and look["at"], seen and seen["at"])), default=None)
-        return {"on": on, "last": last, "look": look, "next": self.next_look() if on else None}
+        return {"on": on, "last": last, "look": look, "looks": ws.looks()[-24:], "next": self.next_look() if on else None}
 
     @staticmethod
     def next_look():
