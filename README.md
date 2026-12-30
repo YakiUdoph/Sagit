@@ -58,11 +58,11 @@ It uses two Fly.io connectors: **Box** for the footage and **Google Gemini** for
 
 It uses Kdenlive 26.12.0, MLT 7.43.0 and FFmpeg 9.1. `sagit/setup_sprite.sh` installs them on a Sprite.
 
-Run the tests with Python and NumPy:
+Run the tests with Python, NumPy and FFmpeg:
 ```
 python tests/test_engine.py
 python tests/test_web.py
 python tests/test_demo.py
 ```
 
-The tests use made-up files, so they need no Box account, Kdenlive or footage. Private planning notes are not in this repository, so some older commit messages mention files that are not here.
+The tests use made-up files, so they need no Box account, Kdenlive or real footage. Private planning notes are not in this repository, so some older commit messages mention files that are not here.
