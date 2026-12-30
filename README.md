@@ -4,15 +4,27 @@
 
 Two different clips can share a file name. If the wrong one ends up in an approved Kdenlive project, the project can open without any warning. Sagit is a personal agent for one video editor. It compares the project with the approved video, finds the right clip and prepares a repair for you to approve.
 
-## Try the demo
-**https://sagitdemo-1-cae53.sprites.app** (no login needed, about two minutes)
+## Try the demo in under a minute
+**https://sagitdemo-1-cae53.sprites.app** (no login needed)
 
-1. Press **Check the sample project**. Sagit fetches the sample from Box and compares it with the approved video. This takes about 35 seconds.
-2. Look at shot 2: the project uses `day2/VID_0002.mp4`, but the approved shot matches `day1/VID_0002.mp4`. Two different clips, one file name.
-3. Press **Save repaired project**. Sagit repairs a separate copy and checks it again, in about 10 seconds.
-4. Open the proof report to see every clip tested and its score.
+1. Press **Check the sample project**. For about 35 seconds you can watch Sagit fetch the files from Box, render the project and compare it with the approved video.
+2. **Shot 2 is wrong.** The project uses `day2/VID_0002.mp4`, but the client approved `day1/VID_0002.mp4`: two different clips with the same file name.
+3. Press **Save repaired project**. In about 10 seconds, Sagit repairs a separate copy and checks it against the approved video again.
 
-Every check is live. The demo allows 3 checks an hour for each visitor and 30 a day for everyone. After that, it shows the last completed run, labelled as recorded.
+No time to wait? **See the last completed run** opens a finished result at once.
+
+Every check is live. The demo allows 3 checks an hour for each visitor and 60 a day for everyone. After that, it shows the last completed run, labelled as recorded.
+
+## Why a personal agent, and why Box
+**It works for one editor, on its own schedule.** Sagit is made for a single person, with its own small computer in the cloud. It wakes every hour and looks at that editor's folder. If nothing changed, it goes back to sleep.
+
+**It remembers.** It keeps every version the client approved, and the changes the editor decided to keep, so it doesn't ask about them again.
+
+**It works through the problem by itself, then asks.** When a shot is wrong, it searches the folder, decides which clips deserve a full test, and accepts one only if it clearly matches. If the evidence is too weak, it says so. The editor makes the final decision on every repair.
+
+**It uses Box because that is where the footage is.** If your project and clips are already in a Box folder, there is nothing to move and nothing to upload to Sagit. Box's own checksums show Sagit which files changed, so a clip replaced under the same name is noticed even though the project file is the same. Fly.io's connector handles the login, so Sagit never sees it.
+
+In the public demo, watching is off and a check starts when you press the button.
 
 ## What it does
 1. **Watches** one Box folder. It looks every hour and starts a check when the project, or footage it uses, has changed. You can also start a check yourself.

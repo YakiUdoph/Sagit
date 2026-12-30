@@ -21,7 +21,7 @@ To report a problem, open an issue in this repository. Please leave out private 
 - A visitor can check one fixed sample and approve its repair. There are no uploads, text fields or file names to change, and no way to browse Box.
 - Before every run, the list of files in Box and their checksums must match a fixed list. Every downloaded file is checked again. If anything differs, the run stops.
 - Each visitor works in a temporary copy. It is deleted once it is an hour old, the next time someone uses the page. Visitors can't open each other's results.
-- One run at a time, up to four waiting, 3 runs an hour for each visitor and 30 a day for everyone. After that, the page shows the last completed run, labelled as recorded.
+- One run at a time, up to four waiting, 3 runs an hour for each visitor and 60 a day for everyone. After that, the page shows the last completed run, labelled as recorded.
 - The Box account holds only the ten sample files. The connection allows only the paths of those files and their folders.
 
 **What is still possible**

@@ -21,7 +21,7 @@ import web
 from web import Problem
 from workspace import Workspace, now
 
-PER_VISITOR, PER_DAY, WAITING = 3, 30, 4            # checks an hour, checks a day for everyone, places in line
+PER_VISITOR, PER_DAY, WAITING = 3, 60, 4            # checks an hour, checks a day for everyone, places in line
 KEEP = 60 * 60                                      # a visitor's copy is deleted after an hour
 JOB_LIMIT = 17 * 60
 SALT = secrets.token_bytes(16)                      # visitors' addresses are only kept as salted hashes
