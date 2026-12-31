@@ -232,7 +232,7 @@ footer .in { display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: sp
   .day :is(i, .dot) { width: 24px; height: 24px; }
   .day .dot::after { inset: -10px; }
   .day li::before { top: 11px; }
-  .day, .day.many { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72px; overflow-x: auto; padding: 8px 8px 12px; margin-inline: -8px; }
+  .day, .day.many { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 86px; overflow-x: auto; padding: 8px 8px 12px; margin-inline: -8px; }
   .day span { white-space: nowrap; }
   .day li { font-size: 0.8125rem; }
   .day small { font-size: 0.75rem; }
