@@ -96,6 +96,31 @@ class Visitor(unittest.TestCase):
         self.assertEqual(self.post(f"/api/checks/{test_web.ID}/approve", {"shots": [1]})[0], 404)
         self.assertEqual(self.post(f"/api/checks/{test_web.ID}/approve", {"shots": [1]}, a)[0], 202)
 
+    def test_the_recorded_event_can_be_opened_but_not_changed(self):
+        i = "20261230-231710"
+        self.assertNotIn("id", self.state()["watched"]["looks"][1]["check"])          # its record is not on this server, so there is no link to it
+        self.assertEqual(self.ask("GET", f"/api/checks/{i}")[0], 404)
+        ws = Workspace(self.root / "watched")
+        (ws.check_folder(i) / "media").mkdir(parents=True)
+        (ws.check_folder(i) / "media" / "project-3.jpg").write_bytes(b"picture")
+        ws.save_report({"id": i, "job": "4526/glass-and-notebook.kdenlive", "trigger": "schedule", "result": "repair", "shots": []})
+        again = demo.make(self.root, 0)
+        self.addCleanup(again.server_close)
+        self.port = again.server_port
+        threading.Thread(target=again.serve_forever, daemon=True).start()
+        self.addCleanup(again.shutdown)
+        self.go.set()
+        cookie = self.post("/api/check")[2]
+        self.idle()
+        self.assertEqual(self.state()["watched"]["looks"][1]["check"]["id"], i)
+        status, _, body = self.ask("GET", f"/api/checks/{i}")
+        self.assertEqual((status, json.loads(body)["trigger"]), (200, "schedule"))
+        self.assertNotIn(b"4526", body)
+        self.assertEqual(self.ask("GET", f"/media/{i}/project-3.jpg")[2], b"picture")
+        for path in (f"/api/checks/{i}/approve", f"/api/checks/{i}/keep"):
+            self.assertEqual(self.post(path, {"shots": [2]}, cookie)[0], 404)
+        self.assertEqual(self.ask("GET", f"/download/{i}", Cookie=cookie)[0], 404)
+
     def test_line_and_limits(self):
         cookies = [self.post("/api/check", Fly_Client_IP=f"10.0.0.{i}")[2] for i in range(5)]
         self.assertEqual(self.post("/api/check", cookie=cookies[0])[0], 409)             # already running

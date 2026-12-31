@@ -68,11 +68,11 @@ Raw results: `foundation/evidence/demo-runs-dec30.json`.
 ## Watching, with a real change in Box
 On December 30, 2026, we replaced one of the project's clips in Box, `day2/VID_0004.mp4`, with different footage under the same name. One test, on the private Sagit with its normal hourly schedule.
 
-- At the next look, 23:17 UTC, Sagit noticed the change and started a check without being asked. The look before it had found nothing new.
+- At the next look, 23:17 UTC (00:17 WAT on December 31), Sagit noticed the change and started a check without being asked. The look before it had found nothing new.
 - The check took 42 seconds. It reported shot 3, which uses that clip, as wrong. The right footage was no longer in the folder, so Sagit found no reliable match and offered no repair for it. The best other clip scored 0.51, and 0.75 is needed.
 - Shot 2, the swapped shot in our sample, was found as before.
 
-The demo page shows these looks with their real dates: `demo/watching.json`.
+The demo page shows these looks with their real dates (`demo/watching.json`), and the whole check, labelled as recorded.
 
 ## Known limits
 - One video track with simple hard cuts. Other projects are refused with a reason.

@@ -2,7 +2,7 @@
 const $ = (s, at = document) => at.querySelector(s);
 let state = null, timer = null, misses = 0, spoken = "", worked = "", justKept = "", changing = false, draft = { trail: [{ id: "0", name: "Box" }] };
 let report = null;          // the newest check
-let opened = null;          // an earlier check or the demo's recorded run, when someone asked to see it
+let opened = null;          // an earlier check or one of the demo's two recorded ones, when someone asked to see it
 let sample = null;          // the demo's recorded run: the pictures shown before a visitor's own check
 let fresh = false;          // "Start again" in the demo
 
@@ -32,6 +32,13 @@ const two = x => (Math.floor(x * 100 + 1e-6) / 100).toFixed(2);      // rounded 
 const file = p => p.split("/").pop();
 const list = a => a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a.at(-1)}`;
 const shotNames = a => a.length === 1 ? `Shot ${a[0]}` : `Shots ${list(a)}`;
+// The demo's recorded look that started a check. Its times are shown where it was recorded, with the zone's name, so they are the same for everyone.
+const noticed = () => state.demo ? state.watched?.looks.findLast(l => l.started_check) : null;
+const zoned = (t, how) => new Date(t).toLocaleString("en", { ...how, timeZone: state.watched.zone });
+const zonedHour = t => `${zoned(t, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} ${state.watched.zone_name}`;
+const told = t => `${zoned(t, { month: "long", day: "numeric" })} at ${zonedHour(t)}`;
+const EVENT = "#recorded-check";          // its own address on the page, so it can be linked to
+const showEvent = async () => { const l = noticed(); opened = { ...await api(`checks/${l.check.id}`), recorded: true, watched: l }; };
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
 async function api(path, body) {
@@ -62,6 +69,7 @@ async function load(again = false) {
     if (!newest) report = null;
     if (newest && (!report || (!state.busy && (again || report.id !== newest || report.old)))) report = await api(`checks/${newest}`);
     if (state.busy && report) report.old = true;
+    if (!state.busy && !misses && location.hash === EVENT && !opened && noticed()?.check?.id) await showEvent().catch(() => {});
     misses = 0;
     render();
     if (state.demo && state.recorded && !sample) { sample = await api(`checks/${state.recorded.id}`).catch(() => null); if (sample) render(); }          // the words first, then the pictures
@@ -70,6 +78,12 @@ async function load(again = false) {
   const next = new Date(state?.watch?.next ?? NaN) - Date.now();
   if (!state?.busy && !misses && next > 0) timer = setTimeout(() => { if (!document.hidden) load(true); }, next + 20000);      // once an hour, while the Sprite is awake for its look
 }
+addEventListener("hashchange", async () => {
+  if (location.hash === EVENT && state && !state.busy && noticed()?.check?.id) { try { await showEvent(); } catch (e) { return complain(e); } }
+  else if (!location.hash && opened?.watched) { opened = null; fresh = !report; }
+  else return;
+  play(false); render(); toTop();
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) play(false); else if (state?.watch?.on && !state.busy) load(true);
 });
@@ -81,7 +95,11 @@ function render() {
   else if (!state.demo && (!s || !state.versions.length || changing)) setup();
   else if (r) result(r);
   else idle();
+  if (!opened?.watched && location.hash === EVENT) history.replaceState(null, "", "/");
   watching(); away(); side();
+  const l = noticed(), strip = $("#event");          // on the demo's opening screen: what Sagit did without being asked
+  strip.hidden = !l || Boolean(busy || r);
+  if (l && !strip.children.length) strip.append(h("b", {}, "Recorded"), h("span", {}, `On ${told(l.at)}, Sagit noticed a changed clip and started a check by itself.`), l.check?.id ? h("a", { class: "link", href: EVENT }, "See that check") : "");
   $("#proof").hidden = !state.demo;
   $("#about").textContent = state.demo ? "The sample is upscaled phone video, filmed by Sagit's maker" : s ? `${s.project} in ${s.folder.name}` : "";
   if (!busy && worked) {
@@ -97,7 +115,7 @@ function watching() {
   const bar = $("#watch"), w = state.watch, s = state.settings;
   bar.hidden = !state.demo && (!s || !state.versions.length);
   bar.classList.toggle("off", !w.on);
-  if (state.demo) return bar.lastElementChild.replaceChildren("Watching is off in this demo. A check starts when you press the button");
+  if (state.demo) return bar.lastElementChild.replaceChildren("Watching is paused on this public demo");
   const itself = state.busy && state.status?.kind === "look" && w.look?.started_check && w.look.at >= state.status.started;
   const last = !w.last ? "Sagit has not looked at it yet" : w.look?.at === w.last && w.look.problem ? `The look at ${at(w.last)} didn't work` : `Last look ${at(w.last)}`;
   bar.lastElementChild.replaceChildren(!w.on ? `Watching is off. ${last}` : itself ? `Watching ${s?.folder.name}. Sagit started this check at ${at(state.status.started)}` : `Watching ${s?.folder.name}. ${last}, ${w.next ? `next look ${at(w.next)}` : "no next look planned yet"}`);
@@ -194,7 +212,8 @@ function result(r) {
   const wait = live && ["repair", "unresolved"].includes(r.result), again = state.demo ? start("Check again") : check();
   speak(title);
   say(live && failure(), live && state.watch.look?.problem && h("p", { class: "notice bad" }, state.watch.look.problem),
-    r.recorded && h("p", { class: "notice" }, `This is a recording of the last completed run, from ${when(r.repaired.finished)}. It is not live.`),
+    r.watched ? h("p", { class: "notice" }, `Recorded, not live. Sagit started this check by itself on ${told(r.watched.at)}, after its maker changed a clip in Box to test it.`)
+    : r.recorded && h("p", { class: "notice" }, `This is a recording of the last completed run, from ${when(r.repaired.finished)}. It is not live.`),
     r.earlier && h("p", { class: "notice" }, `This is an earlier check, from ${when(r.started)}.`),
     h("h1", {}, title), lines.filter(Boolean).map(x => h("p", {}, x)), r.repair_problem && h("p", { class: "notice bad" }, r.repair_problem),
     r.stale?.length ? h("p", { class: "notice" }, `${list(r.stale.map(file))} changed since the project was last saved.${r.outdated_proxies.length ? " Its proxy is outdated, so Kdenlive's preview may show the old picture." : ""}`) : null,
@@ -204,7 +223,7 @@ function result(r) {
       : r.result === "repaired" ? [h("a", { class: "btn main", href: `/download/${r.id}` }, state.demo ? "Download repaired project file" : "Download repaired project"), state.demo ? reset() : check("Check again", "")]
       : r.code === "box-access" && !state.demo ? [h("button", { class: "main", onclick: change }, "Choose another folder"), check("Check again", "")]
       : [wait && fix.length ? save(r, fix, fix.length > 1 ? `Repair all ${word(fix.length)} shots` : undefined) : again, wait && open.length === 1 && keep(r, open[0].n), !wait && state.demo && reset(), wait && fix.length > 0 && !state.demo && check("Check again", "")]),
-    h("p", { class: "note" }, `${r.project}, checked ${when(r.started)} against approved version ${r.version.n}. ${r.trigger === "schedule" ? `Sagit started this check itself${r.because?.length ? `, because ${list(r.because.slice(0, 2))}${r.because.length > 2 ? ` and ${r.because.length - 2} more` : ""} changed` : ""}.` : live ? "You started this check." : ""}`));
+    h("p", { class: "note" }, `${r.project}, checked ${r.watched ? `on ${told(r.started)}` : when(r.started)} against approved version ${r.version.n}. ${r.trigger === "schedule" ? `Sagit started this check itself${r.because?.length ? `, because ${list(r.because.slice(0, 2))}${r.because.length > 2 ? ` and ${r.because.length - 2} more` : ""} changed` : ""}.` : live ? "You started this check." : ""}`));
   board(r, { results: true });
   decisions(r, wait ? open : [], fix);
 }
@@ -393,18 +412,19 @@ function away() {
   if (box.hidden) return;
   const hits = looks.filter(l => l.started_check && l.because?.length), hit = hits.find(l => l.at === chosen) ?? hits.at(-1), days = new Set(), row = $("#day");
   const near = l => state.checks.find(c => c.trigger === "schedule" && c.started >= l.at && new Date(c.started) - new Date(l.at) < 600000);
-  const date = t => { const d = day(t), was = days.has(d); days.add(d); return was ? null : h("small", {}, d); };
-  const dot = (t, kind, said, press) => h("li", { class: kind }, press ? h("button", { class: "dot", "aria-pressed": String(kind.includes("hit")), "aria-label": `${day(t)}, ${hour(t)}${said}`, onclick: press }) : h("i", { "aria-hidden": "true" }), h("span", {}, hour(t), h("span", { class: "sr" }, said), date(t)));
+  const time = own ? hour : zonedHour, name = own ? day : t => zoned(t, { month: "short", day: "numeric" });
+  const date = t => { const d = name(t), was = days.has(d); days.add(d); return was ? null : h("small", {}, d); };
+  const dot = (t, kind, said, press) => h("li", { class: kind }, press ? h("button", { class: "dot", "aria-pressed": String(kind.includes("hit")), "aria-label": `${name(t)}, ${time(t)}${said}`, onclick: press }) : h("i", { "aria-hidden": "true" }), h("span", {}, time(t), h("span", { class: "sr" }, said), date(t)));
   row.replaceChildren(...looks.map(l => hits.includes(l) ? dot(l.at, l === hit ? "hit" : "was", ", started a check", () => { chosen = l.at; away(); $("#day .hit .dot").focus({ preventScroll: true }); })
     : dot(l.at, l.problem ? "" : "ok", l.problem ? ", the look didn't work" : ", no changes")), ...own && w.on && w.next ? [dot(w.next, "", ", next look")] : []);
   row.classList.toggle("many", row.children.length > 8);
   if (row.scrollWidth > row.clientWidth) { row.tabIndex = 0; const e = hit ? row.children[looks.indexOf(hit)] : row.lastElementChild; row.scrollLeft = e.offsetLeft - row.clientWidth / 2; } else row.removeAttribute("tabindex");
   const found = hit && (hit.check ?? near(hit)), wrong = found?.swapped ?? [];
-  $("#log").textContent = hit ? `${day(hit.at)}, ${hour(hit.at)}. ${list(hit.because.slice(0, 3))} ${hit.because.length === 1 ? "has" : "have"} changed since the last look. Sagit started a check without being asked${found ? wrong.length ? `, and found that ${shotNames(wrong).toLowerCase()} ${wrong.length === 1 ? "was" : "were"} not what the client approved` : ", and every shot still matched" : ""}.`
+  $("#log").textContent = hit ? `${name(hit.at)}, ${time(hit.at)}. ${list(hit.because.slice(0, 3))} ${hit.because.length === 1 ? "has" : "have"} changed since the last look. Sagit started a check without being asked${found ? wrong.length ? `, and found that ${shotNames(wrong).toLowerCase()} ${wrong.length === 1 ? "was" : "were"} not what the client approved` : ", and every shot still matched" : ""}.`
     : looks.length ? "Nothing your project uses has changed in these looks, so Sagit has left you alone." : "Sagit has not looked at this folder yet.";
   $("#looking").replaceChildren(...own ? [found && h("button", { class: "main", onclick: act(async () => { opened = found.id === report?.id ? null : { ...await api(`checks/${found.id}`), earlier: true }; render(); toTop(); }) }, "See the check it started"),
     h("button", { onclick: act(async () => { state = await api("watch", { on: !w.on }); render(); $("#looking").lastElementChild.focus(); }) }, w.on ? "Pause watching" : "Turn on watching")].filter(Boolean)
-    : [h("p", { class: "note" }, state.watched.note)]);
+    : [found?.id && !state.busy && !opened?.watched && h("a", { class: "btn main", href: EVENT }, "See the recorded check"), h("p", { class: "note" }, state.watched.note)].filter(Boolean));
 }
 
 // --- the owner's side: folder, versions and history

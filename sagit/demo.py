@@ -152,7 +152,7 @@ class Demo(web.Handler):
             return self.send_json(self.state())
         if (len(parts) == 3 and parts[:2] == ["api", "checks"]) or (len(parts) == 3 and parts[0] == "media" and web.MEDIA.fullmatch(parts[2])):
             check_id = parts[2] if parts[0] == "api" else parts[1]
-            ws = next((w for w in (self.ws, self.recorded()) if w and w.check_folder(check_id).is_dir()), None)          # only the visitor's own runs, or the recorded one
+            ws = next((w for w in (self.ws, self.recorded(), Workspace(self.root / "watched")) if w and w.check_folder(check_id).is_dir()), None)          # only the visitor's own runs, or the two recorded ones
             if ws and parts[0] == "api":
                 return self.send_json(self.found(ws.report(check_id)))
             if ws:
@@ -226,6 +226,9 @@ def make(root, port):
     Demo.sample = json.loads(Path(os.environ["SAGIT_SAMPLE"]).read_text(encoding="utf-8"))
     looks = Path(os.environ["SAGIT_SAMPLE"]).with_name("watching.json")          # real looks, recorded on the maker's own Sagit
     Demo.watched = json.loads(looks.read_text(encoding="utf-8")) if looks.exists() else None
+    for look in Demo.watched["looks"] if Demo.watched else []:          # the check a look started can only be opened if its record was put on this Sprite
+        if "check" in look and not (root / "watched" / "checks" / look["check"]["id"] / "report.json").exists():
+            del look["check"]["id"]
     return web.Server(("127.0.0.1", port), Demo)
 
 

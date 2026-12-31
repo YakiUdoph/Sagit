@@ -24,7 +24,7 @@ Every check is live. The demo allows 3 checks an hour for each visitor and 60 a 
 
 **It uses Box because that is where the footage is.** If your project and clips are already in a Box folder, there is nothing to move and nothing to upload to Sagit. Box's own checksums show Sagit which files changed, so a clip replaced under the same name is noticed even though the project file is the same. Fly.io's connector handles the login, so Sagit never sees it.
 
-In the public demo, watching is off and a check starts when you press the button. Further down, the page shows real looks recorded on the private Sagit, including a check that it started by itself.
+In the public demo, watching is paused and a check starts when you press the button. The page opens with a real event, recorded on the private Sagit: on December 31, 2026, at 00:17 WAT, it noticed a changed clip in Box and started a check by itself. "See that check" opens the whole record, labelled as recorded.
 
 ## What it does
 1. **Watches** one Box folder. It looks every hour and starts a check when the project, or footage it uses, has changed. You can also start a check yourself.
