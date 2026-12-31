@@ -239,12 +239,13 @@ function board(r, { results = false, scan = false, tested = null, source = null,
   const rows = [["approved", "Approved video"], ["project", "Your project"], third && [third, label]].filter(Boolean), wide = r.width > r.height, key = `${r.id} ${third}`, first = shown?.id !== r.id;
   if (key !== drawn) {
     play(false); drawn = key; shown = r;
+    const wrong = r.shots.find(s => results ? s.state !== "same" : true), picture = (row, s) => `/media/${r.id}/${row === "repair" && !fixed(s) ? "project" : row}-${s.n}.jpg`;          // the suggested repair leaves every other shot as it is
     $("#bench").classList.toggle("wide", wide); $("#names").replaceChildren(...rows.map(x => h("span", {}, x[1])));
     lanes = rows.map(([row], i) => h("div", { class: "lane" }, r.shots.map(s => h("button", { type: "button", class: `shot${row === "wait" ? " wait" : ""}`, disabled: row === "wait", tabindex: i === 1 ? "0" : "-1",
       onclick: () => { play(false); seek(s.at + Math.floor(s.length / 2)); if (i === 1) guess(r, s); } },
-      row !== "wait" && h("img", { src: `/media/${r.id}/${row === "repair" && !fixed(s) ? "project" : row}-${s.n}.jpg`, alt: "" })))));          // the suggested repair leaves every other shot as it is
+      row !== "wait" && h("img", { src: picture(row, s), alt: "" })))));
     $("#lanes").replaceChildren(...lanes);
-    videos = rows.filter(x => x[0] !== "wait").map(([row, name]) => h("video", { src: `/media/${r.id}/${row}.mp4`, muted: true, playsInline: true, preload: "auto", "aria-label": name }));
+    videos = rows.filter(x => x[0] !== "wait").map(([row, name]) => h("video", { src: `/media/${r.id}/${row}.mp4`, poster: picture(row, wrong ?? r.shots[0]), muted: true, playsInline: true, preload: "auto", "aria-label": name }));
     still = videos.map(() => h("canvas", { "aria-hidden": "true" }));
     videos.forEach((v, i) => { v.onseeked = v.onloadeddata = () => live(i); });
     const lead = videos[0];
@@ -253,7 +254,6 @@ function board(r, { results = false, scan = false, tested = null, source = null,
     $("#views").className = `views${wide ? " wide" : rows.length === 2 ? " two" : ""}`;
     $("#views").replaceChildren(...rows.map(([row, name], i) => h("figure", {}, videos[i] ?? h("div", { class: "empty" }, "The repair shows here after a check"), h("figcaption", {}, name))));
     $("#seek").max = r.frames - 1;
-    const wrong = r.shots.find(s => results ? s.state !== "same" : true);
     seek(wrong ? wrong.at + Math.floor(wrong.length / 2) : 0);
     if (wrong) { const row = $("#lanes"), b = lanes[1].children[wrong.n - 1]; row.scrollLeft = b.offsetLeft - (row.clientWidth - b.offsetWidth) / 2; }          // a long edit opens at the first wrong shot
   }

@@ -170,7 +170,7 @@ code { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-siz
 .day .hit { font-weight: 600; }
 .day:empty { display: none; }
 .away .log { font-weight: 500; overflow-wrap: anywhere; }
-.away .acts { margin-top: 24px; }
+.away .acts { margin-top: 24px; align-items: center; }
 
 /* --- the owner's folder, versions and history, and the setup */
 .side { background: var(--bark); }
