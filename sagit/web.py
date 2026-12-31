@@ -172,7 +172,7 @@ class Handler(BaseHTTPRequestHandler):
         ws, settings = self.ws, self.ws.read("settings.json")
         on, look, seen = bool(settings and settings.get("watching")), ws.look(), ws.seen()
         last = max(filter(None, (look and look["at"], seen and seen["at"])), default=None)
-        return {"on": on, "last": last, "look": look, "looks": ws.looks()[-24:], "next": self.next_look() if on else None}
+        return {"on": on, "last": last, "look": look, "looks": ws.looks(), "next": self.next_look() if on else None}
 
     @staticmethod
     def next_look():

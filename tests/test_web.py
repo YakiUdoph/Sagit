@@ -183,7 +183,7 @@ class Page(unittest.TestCase):
         self.assertEqual([(x["at"][11:13], x["started_check"], x["because"]) for x in self.ws.looks()], [("09", True, []), ("10", False, []), ("11", True, ["a.kdenlive"])])
         for hour in range(12, 24):
             look(hour, {"a.kdenlive": "2"})
-        self.assertLessEqual(len(json.loads(self.ask("GET", "/api/state")[2])["watch"]["looks"]), 24)
+        self.assertLessEqual(len(json.loads(self.ask("GET", "/api/state")[2])["watch"]["looks"]), 48)
         self.ws.write("settings.json", {**SETTINGS, "project": "other.kdenlive"})
         self.assertEqual(self.ws.looks(), [])                   # another project's looks say nothing about this one
 
