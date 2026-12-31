@@ -216,7 +216,7 @@ footer .in { display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: sp
   td .hash { min-width: 16ch; }
 }
 @media (max-width: 560px) {
-  .bench { --high: 104px; --names: 62px; }
+  .bench { --high: 104px; --names: 70px; }
   .bench.wide { --high: 56px; }
   .table, .play { gap: 9px; }
   .names { font-size: 0.875rem; }
@@ -226,7 +226,8 @@ footer .in { display: flex; flex-wrap: wrap; gap: 10px 32px; justify-content: sp
   .day :is(i, .dot) { width: 24px; height: 24px; }
   .day .dot::after { inset: -10px; }
   .day li::before { top: 11px; }
-  .day.many { grid-auto-columns: 64px; }
+  .day, .day.many { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 72px; overflow-x: auto; padding: 8px 8px 12px; margin-inline: -8px; }
+  .day span { white-space: nowrap; }
   .day li { font-size: 0.8125rem; }
   .day small { font-size: 0.75rem; }
 }

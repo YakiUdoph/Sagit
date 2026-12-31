@@ -397,9 +397,8 @@ function away() {
   const dot = (t, kind, said, press) => h("li", { class: kind }, press ? h("button", { class: "dot", "aria-pressed": String(kind.includes("hit")), "aria-label": `${day(t)}, ${hour(t)}${said}`, onclick: press }) : h("i", { "aria-hidden": "true" }), h("span", {}, hour(t), h("span", { class: "sr" }, said), date(t)));
   row.replaceChildren(...looks.map(l => hits.includes(l) ? dot(l.at, l === hit ? "hit" : "was", ", started a check", () => { chosen = l.at; away(); $("#day .hit .dot").focus({ preventScroll: true }); })
     : dot(l.at, l.problem ? "" : "ok", l.problem ? ", the look didn't work" : ", no changes")), ...own && w.on && w.next ? [dot(w.next, "", ", next look")] : []);
-  const many = row.children.length > 8;
-  row.classList.toggle("many", many);
-  if (many) { row.tabIndex = 0; const e = hit ? row.children[looks.indexOf(hit)] : row.lastElementChild; row.scrollLeft = e.offsetLeft - row.clientWidth / 2; } else row.removeAttribute("tabindex");
+  row.classList.toggle("many", row.children.length > 8);
+  if (row.scrollWidth > row.clientWidth) { row.tabIndex = 0; const e = hit ? row.children[looks.indexOf(hit)] : row.lastElementChild; row.scrollLeft = e.offsetLeft - row.clientWidth / 2; } else row.removeAttribute("tabindex");
   const found = hit && (hit.check ?? near(hit)), wrong = found?.swapped ?? [];
   $("#log").textContent = hit ? `${day(hit.at)}, ${hour(hit.at)}. ${list(hit.because.slice(0, 3))} ${hit.because.length === 1 ? "has" : "have"} changed since the last look. Sagit started a check without being asked${found ? wrong.length ? `, and found that ${shotNames(wrong).toLowerCase()} ${wrong.length === 1 ? "was" : "were"} not what the client approved` : ", and every shot still matched" : ""}.`
     : looks.length ? "Nothing your project uses has changed in these looks, so Sagit has left you alone." : "Sagit has not looked at this folder yet.";
