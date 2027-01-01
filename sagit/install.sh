@@ -23,8 +23,9 @@ sprite-env automation get sagit-look >/dev/null 2>&1 ||
 
 echo
 connected() { sprite-env connectors list | python3 -c 'import json, sys; sys.exit(not any(c["provider"] == sys.argv[1] for c in json.load(sys.stdin)["connections"]))' "$1"; }
+answers() { for i in 1 2 3 4; do curl -fs --max-time 60 "http://127.0.0.1:8080/api/box?folder=0" >/dev/null && return; sleep 15; done; return 1; }          # Fly.io sometimes needs a moment to renew its hourly Box login
 if ! connected box; then echo "Box:     not connected yet. Add the Box connection (SETUP.md, part 3), then run the same command again."
-elif curl -fs --max-time 90 "http://127.0.0.1:8080/api/box?folder=0" >/dev/null; then echo "Box:     connected. Sagit can read your folder list."
+elif answers; then echo "Box:     connected. Sagit can read your folder list."
 else echo "Box:     connected, but it did not answer. Wait a minute, then run the same command again."; fi
 if connected gemini; then echo "Gemini:  connected"; else echo "Gemini:  not connected. That is fine, Sagit works without it."; fi
 echo "Sagit is installed."
