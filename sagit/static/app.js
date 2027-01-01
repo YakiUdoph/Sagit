@@ -44,21 +44,45 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 async function api(path, body) {
   const r = await fetch(`/api/${path}`, body === undefined ? {} : { method: "POST", headers: { "X-Sagit": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const data = await r.json().catch(() => ({ error: "Sagit gave an answer this page could not read. Reload the page." }));
-  if (!r.ok) throw new Error(data.error);
+  if (!r.ok) throw Object.assign(new Error(r.status !== 404 ? data.error : state?.demo ? "This run is no longer here. The demo deletes each visitor's run after an hour. Reload the page to start again." : "This check is no longer here. Reload the page to see the newest one."), { status: r.status });
   return data;
 }
 function speak(text) { if (text !== spoken) { spoken = text; $("#live").textContent = text; } }
+const hush = () => $("#problem")?.remove();          // a notice is about the last thing someone did, so it goes when they do something else
 function complain(e) {
-  $("#problem")?.remove();
+  hush();
   const text = e instanceof TypeError ? "Sagit can't be reached. Check your connection and try again." : e.message;
   $("#say").prepend(h("p", { id: "problem", class: "notice bad", role: "alert" }, text));
 }
 const act = f => async ev => {
   const b = ev.currentTarget;
-  b.disabled = true;
+  b.disabled = true; hush();
   try { await f(); } catch (e) { complain(e); b.disabled = false; $("#problem").scrollIntoView({ block: "center" }); }
 };
 function toTop() { $("#say").focus({ preventScroll: true }); scrollTo(0, 0); }          // the button that was pressed may be gone
+
+// --- the demo's last completed run. Another visitor's run can replace it at any moment, and then its old record and pictures are gone.
+async function lastRun(asked = false) {
+  for (let again = false; ; again = true) {
+    if (!asked || again) state = await api("state");
+    const id = state.recorded?.id, found = id && (id === sample?.id ? sample : await api(`checks/${id}`).catch(e => { if (e.status !== 404) throw e; }));
+    if (found) return sample = found;
+    if (again) throw new Error("The last completed run is being replaced by a newer one. Wait a few seconds, then press \"See the last completed run\" again.");
+    await new Promise(r => setTimeout(r, 500));
+  }
+}
+const atStart = () => state.demo && !state.busy && !opened && (fresh || !report);
+const pictures = () => board(sample, { source: sample && `Pictures from the last completed run, ${when(sample.started)}`, soon: Boolean(state.recorded) });
+let renewing = false;
+async function renew(id) {          // quietly exchange its pictures for the newest run's. id: the run whose picture could not be loaded
+  if (!state.demo || renewing || (id && id !== sample?.id)) return;
+  renewing = true;
+  try {
+    await lastRun();
+    if (state.busy) load(); else if (atStart()) pictures(); else if (opened?.recorded && !opened.watched && opened.id !== sample.id) { opened = { ...sample, recorded: true }; render(); }
+  } catch { /* the pictures on the page stay as they are */ } finally { renewing = false; }
+}
+const home = now => { play(false); opened = null; fresh = now; render(); toTop(); renew(); };          // back to the demo's first screen
 
 // --- loading. While a job runs the page asks every second. When idle it doesn't ask at all, so a page left open lets the Sprite sleep.
 async function load(again = false) {
@@ -72,7 +96,7 @@ async function load(again = false) {
     if (!state.busy && !misses && location.hash === EVENT && !opened && noticed()?.check?.id) await showEvent().catch(() => {});
     misses = 0;
     render();
-    if (state.demo && state.recorded && !sample) { sample = await api(`checks/${state.recorded.id}`).catch(() => null); if (sample) render(); }          // the words first, then the pictures
+    if (state.demo && state.recorded && state.recorded.id !== sample?.id) { await lastRun(true).catch(() => {}); if (state.busy) render(); else if (atStart()) pictures(); }          // the words first, then the pictures
   } catch (e) { misses++; complain(e); }
   if (state?.busy && misses < 9) timer = setTimeout(load, 1000 * 2 ** misses);          // slower after each failure, and then not at all
   const next = new Date(state?.watch?.next ?? NaN) - Date.now();
@@ -80,7 +104,7 @@ async function load(again = false) {
 }
 addEventListener("hashchange", async () => {
   if (location.hash === EVENT && state && !state.busy && noticed()?.check?.id) { try { await showEvent(); } catch (e) { return complain(e); } }
-  else if (!location.hash && opened?.watched) { opened = null; fresh = !report; }
+  else if (!location.hash && opened?.watched) return home(!report);
   else return;
   play(false); render(); toTop();
 });
@@ -89,7 +113,7 @@ document.addEventListener("visibilitychange", () => {
 });
 
 function render() {
-  $("#decide").hidden = true;
+  $("#decide").hidden = true; hush();
   const s = state.settings, busy = state.busy && state.status, r = opened ?? (fresh ? null : report);
   if (busy) { worked = state.status.kind; opened = null; changing = fresh = false; working(state.status); }
   else if (!state.demo && (!s || !state.versions.length || changing)) setup();
@@ -126,7 +150,7 @@ function say(...kids) { $("#say").replaceChildren(...h("div", {}, kids).childNod
 const START = "Check the sample project";
 const start = (label = START, cls = "main") => h("button", { class: cls, disabled: !state.left, onclick: act(async () => { await api("check", {}); report = opened = null; await load(); }) }, label);
 const check = (label = "Check again", cls = "main") => h("button", { class: cls, onclick: act(async () => { await api("check", {}); opened = null; await load(); }) }, label);
-const reset = () => h("button", { onclick: () => { play(false); opened = null; fresh = true; render(); toTop(); } }, "Start again");
+const reset = () => h("button", { onclick: () => home(true) }, "Start again");
 const LIMIT = "The demo has reached its limit of live checks for today.";
 const failure = () => state.status?.problem && h("p", { class: "notice bad" }, state.status.problem);
 
@@ -139,10 +163,10 @@ function idle() {
   say(h("h1", {}, "One shot in this project is wrong"), !fresh && failure(),
     h("p", {}, "Sagit checks that every shot in your video project is still the one your client approved."),
     h("p", {}, `Here, two clips had the same file name and one got swapped. ${sample || state.recorded ? "Tap the shot you think is wrong, or let Sagit find it." : "Let Sagit find it."}`),
-    h("div", { class: "acts" }, start(), state.recorded && h("button", { onclick: act(async () => { opened = { ...await api(`checks/${state.recorded.id}`), recorded: true }; render(); toTop(); }) }, "See the last completed run")),
+    h("div", { class: "acts" }, start(), state.recorded && h("button", { onclick: act(async () => { opened = { ...await lastRun(), recorded: true }; render(); toTop(); if (state.busy) load(); }) }, "See the last completed run")),
     h("p", { class: "hint", role: "status" }),
     h("p", { class: "note" }, state.left ? "Every check is live. It gets the files from Box again and takes about 35 seconds." : `${LIMIT} You can still look at the last completed run.`));
-  board(sample, { source: sample && `Pictures from the last completed run, ${when(sample.started)}`, soon: Boolean(state.recorded) });
+  pictures();
 }
 function guess(r, s) {
   const hint = $("#say .hint");
@@ -205,6 +229,13 @@ function words(r) {
 }
 const save = (r, shots, label = "Save repaired project") => h("button", { class: "main", onclick: act(async () => { await api(`checks/${r.id}/approve`, { shots }); await load(); }) }, label);
 const keep = (r, n) => h("button", { onclick: act(async () => { await api(`checks/${r.id}/keep`, { shots: [n] }); justKept = r.id; report = null; await load(); toTop(); }) }, "Keep this change");
+// The link is tried first, so a file that is no longer there is explained on this page.
+const download = (r, label) => h("a", { class: "btn main", href: `/download/${r.id}`, onclick: ev => { ev.preventDefault(); act(async () => {
+  const url = `/download/${r.id}`;
+  if ((await fetch(url, { method: "HEAD" })).ok) return location.assign(url);
+  const a = await fetch(url), e = await a.json().catch(() => ({}));
+  throw new Error(a.status !== 404 && e.error || `This download is no longer available. Reload the page and run ${state.demo ? "the sample" : "a new check"} again.`);
+})(ev); } }, label);
 const close = label => h("button", { class: "main", onclick: () => { play(false); opened = null; render(); toTop(); } }, label);
 
 function result(r) {
@@ -218,9 +249,9 @@ function result(r) {
     h("h1", {}, title), lines.filter(Boolean).map(x => h("p", {}, x)), r.repair_problem && h("p", { class: "notice bad" }, r.repair_problem),
     r.stale?.length ? h("p", { class: "notice" }, `${list(r.stale.map(file))} changed since the project was last saved.${r.outdated_proxies.length ? " Its proxy is outdated, so Kdenlive's preview may show the old picture." : ""}`) : null,
     h("div", { class: "acts" },
-      r.recorded ? [start(), h("button", { onclick: () => { play(false); opened = null; fresh = !report; render(); toTop(); } }, "Go back")]
+      r.recorded ? [start(), h("button", { onclick: () => home(!report) }, "Go back")]
       : r.earlier ? close("Back to the newest check")
-      : r.result === "repaired" ? [h("a", { class: "btn main", href: `/download/${r.id}` }, state.demo ? "Download repaired project file" : "Download repaired project"), state.demo ? reset() : check("Check again", "")]
+      : r.result === "repaired" ? [download(r, state.demo ? "Download repaired project file" : "Download repaired project"), state.demo ? reset() : check("Check again", "")]
       : r.code === "box-access" && !state.demo ? [h("button", { class: "main", onclick: change }, "Choose another folder"), check("Check again", "")]
       : [wait && fix.length ? save(r, fix, fix.length > 1 ? `Repair all ${word(fix.length)} shots` : undefined) : again, wait && open.length === 1 && keep(r, open[0].n), !wait && state.demo && reset(), wait && fix.length > 0 && !state.demo && check("Check again", "")]),
     h("p", { class: "note" }, `${r.project}, checked ${r.watched ? `on ${told(r.started)}` : when(r.started)} against approved version ${r.version.n}. ${r.trigger === "schedule" ? `Sagit started this check itself${r.because?.length ? `, because ${list(r.because.slice(0, 2))}${r.because.length > 2 ? ` and ${r.because.length - 2} more` : ""} changed` : ""}.` : live ? "You started this check." : ""}`));
@@ -242,8 +273,8 @@ function board(r, { results = false, scan = false, tested = null, source = null,
     const wrong = r.shots.find(s => results ? s.state !== "same" : true), picture = (row, s) => `/media/${r.id}/${row === "repair" && !fixed(s) ? "project" : row}-${s.n}.jpg`;          // the suggested repair leaves every other shot as it is
     $("#bench").classList.toggle("wide", wide); $("#names").replaceChildren(...rows.map(x => h("span", {}, x[1])));
     lanes = rows.map(([row], i) => h("div", { class: "lane" }, r.shots.map(s => h("button", { type: "button", class: `shot${row === "wait" ? " wait" : ""}`, disabled: row === "wait", tabindex: i === 1 ? "0" : "-1",
-      onclick: () => { play(false); seek(s.at + Math.floor(s.length / 2)); if (i === 1) guess(r, s); } },
-      row !== "wait" && h("img", { src: picture(row, s), alt: "" })))));
+      onclick: () => { hush(); play(false); seek(s.at + Math.floor(s.length / 2)); if (i === 1) guess(r, s); } },
+      row !== "wait" && h("img", { src: picture(row, s), alt: "", onerror: () => renew(r.id) })))));
     $("#lanes").replaceChildren(...lanes);
     videos = rows.filter(x => x[0] !== "wait").map(([row, name]) => h("video", { src: `/media/${r.id}/${row}.mp4`, poster: picture(row, wrong ?? r.shots[0]), muted: true, playsInline: true, preload: "auto", "aria-label": name }));
     still = videos.map(() => h("canvas", { "aria-hidden": "true" }));
@@ -415,7 +446,7 @@ function away() {
   const time = own ? hour : zonedHour, name = own ? day : t => zoned(t, { month: "short", day: "numeric" });
   const date = t => { const d = name(t), was = days.has(d); days.add(d); return was ? null : h("small", {}, d); };
   const dot = (t, kind, said, press) => h("li", { class: kind }, press ? h("button", { class: "dot", "aria-pressed": String(kind.includes("hit")), "aria-label": `${name(t)}, ${time(t)}${said}`, onclick: press }) : h("i", { "aria-hidden": "true" }), h("span", {}, time(t), h("span", { class: "sr" }, said), date(t)));
-  row.replaceChildren(...looks.map(l => hits.includes(l) ? dot(l.at, l === hit ? "hit" : "was", ", started a check", () => { chosen = l.at; away(); $("#day .hit .dot").focus({ preventScroll: true }); })
+  row.replaceChildren(...looks.map(l => hits.includes(l) ? dot(l.at, l === hit ? "hit" : "was", ", started a check", () => { hush(); chosen = l.at; away(); $("#day .hit .dot").focus({ preventScroll: true }); })
     : dot(l.at, l.problem ? "" : "ok", l.problem ? ", the look didn't work" : ", no changes")), ...own && w.on && w.next ? [dot(w.next, "", ", next look")] : []);
   row.classList.toggle("many", row.children.length > 8);
   if (row.scrollWidth > row.clientWidth) { row.tabIndex = 0; const e = hit ? row.children[looks.indexOf(hit)] : row.lastElementChild; row.scrollLeft = e.offsetLeft - row.clientWidth / 2; } else row.removeAttribute("tabindex");

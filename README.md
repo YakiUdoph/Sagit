@@ -79,4 +79,9 @@ python tests/test_web.py
 python tests/test_demo.py
 ```
 
+One more set checks the page itself in Chrome or Edge, and needs Node 22 or newer:
+```
+node --test tests/test_page.mjs
+```
+
 The tests use made-up files, so they need no Box account, Kdenlive or real footage. Private planning notes are not in this repository, so some older commit messages mention files that are not here.
