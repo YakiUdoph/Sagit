@@ -124,7 +124,7 @@ function render() {
   const l = noticed(), strip = $("#event");          // on the demo's opening screen: what Sagit did without being asked
   strip.hidden = !l || Boolean(busy || r);
   if (l && !strip.children.length) strip.append(h("b", {}, "Recorded"), h("span", {}, `On ${told(l.at)}, Sagit noticed a changed clip and started a check by itself.`), l.check?.id ? h("a", { class: "link", href: EVENT }, "See that check") : "");
-  $("#proof").hidden = !state.demo;
+  $("#proof").hidden = $("#own").hidden = !state.demo;
   $("#about").textContent = state.demo ? "The sample is upscaled phone video, filmed by Sagit's maker" : s ? `${s.project} in ${s.folder.name}` : "";
   if (!busy && worked) {
     toTop();

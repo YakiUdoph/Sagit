@@ -111,6 +111,10 @@ test("a notice about a lost connection goes away when Sagit answers again", asyn
   working = true; await open(); await says("Checking every shot"); lost = true;
   await says("Sagit can't be reached"); lost = false; await until("!document.querySelector('#problem')", "The notice stayed"); await says("Checking every shot");
 });
+test("the setup steps come after the test results and link to the guide", async () => {
+  await open(); const shown = await run("[...document.querySelectorAll('main > section')].filter(s => !s.hidden).map(s => s.id)");
+  assert.equal(shown[shown.indexOf("proof") + 1], "own"); assert.equal(await run("document.querySelectorAll('#own li').length"), 4); assert.ok(existsSync(join(STATIC, "../..", (await run("document.querySelector('#own a').href")).split("/").pop())));
+});
 test("a notice goes away when the visitor moves to another view", async () => {
   limit = true; const used = "You have used your 3 live checks for this hour";
   for (const [name, move, sign] of [["the last completed run", () => press("See the last completed run"), "This is a recording"], ["the recorded check", () => press("See that check"), "Recorded, not live"], ["another shot", () => run("document.querySelectorAll('.lane')[1].children[0].click()"), "Shot 1 matches"]]) {

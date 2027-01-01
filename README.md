@@ -4,6 +4,8 @@
 
 Two different clips can share a file name. If the wrong one ends up in an approved Kdenlive project, the project can open without any warning. Sagit is a personal agent for one video editor. It compares the project with the approved video, finds the right clip and prepares a repair for you to approve.
 
+Want to use it with your own videos? **[Set up your own Sagit](SETUP.md)**.
+
 ## Try the demo in under a minute
 **https://sagitdemo-1-cae53.sprites.app** (no login needed)
 
@@ -68,7 +70,7 @@ It uses two Fly.io connectors: **Box** for the footage and **Google Gemini** for
 | [tests](tests) | Automated tests |
 | [foundation](foundation) | The measured tests, and their raw results |
 
-It uses Kdenlive 26.12.0, MLT 7.43.0 and FFmpeg 9.1. `sagit/setup_sprite.sh` installs them on a Sprite.
+It uses Kdenlive 26.12.0, MLT 7.43.0 and FFmpeg 9.1. `sagit/install.sh` installs them and Sagit on a Sprite; [SETUP.md](SETUP.md) shows every step.
 
 The page uses two fonts, Gabarito and Figtree, both under the SIL Open Font License. The licences are in [sagit/static/fonts](sagit/static/fonts).
 
